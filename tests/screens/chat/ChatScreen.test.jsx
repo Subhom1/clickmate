@@ -204,7 +204,6 @@ describe("ChatScreen", () => {
   });
 
   it("reloads cleared history after server confirmation and expires the toast", async () => {
-    jest.useFakeTimers();
     axios.get
       .mockResolvedValueOnce({ data: { _id: "chat-1", messages: [{ sender: "friend-1", content: "Old history" }] } })
       .mockResolvedValueOnce({ data: { _id: "chat-1", messages: [] } });
@@ -213,14 +212,19 @@ describe("ChatScreen", () => {
 
     await fireEvent.press(screen.getByText("delete"));
     expect(screen.getByText("Old history")).toBeOnTheScreen();
+    const realSetTimeout = global.setTimeout;
+    let expireNotice;
+    const setTimeoutSpy = jest.spyOn(global, "setTimeout").mockImplementation((callback, delay, ...args) => {
+      if (delay === 3500) { expireNotice = callback; return 0; }
+      return realSetTimeout(callback, delay, ...args);
+    });
     await act(async () => mockSocket.serverEmit("messagesCleared"));
 
     await waitFor(() => expect(screen.queryByText("Old history")).toBeNull());
     expect(axios.get).toHaveBeenCalledTimes(2);
+    expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 3500);
     expect(screen.getByText("All chats cleared")).toBeOnTheScreen();
-    await act(async () => jest.advanceTimersByTime(3499));
-    expect(screen.getByText("All chats cleared")).toBeOnTheScreen();
-    await act(async () => jest.advanceTimersByTime(1));
+    await act(async () => expireNotice());
     expect(screen.queryByText("All chats cleared")).toBeNull();
   });
 
