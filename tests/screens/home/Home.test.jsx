@@ -169,15 +169,20 @@ it("clears a stale match for an empty result and expires the no-result feedback 
   await act(async () => store.set(matchState, { user: { _id: "old-1", fullname: "Old Friend" } }));
   await fireEvent.changeText(screen.getByPlaceholderText("Type your current mood"), "coffee");
   await fireEvent.press(screen.getByText("Search"));
-  jest.useFakeTimers();
+  const realSetTimeout = global.setTimeout;
+  let expireFeedback;
+  const setTimeoutSpy = jest.spyOn(global, "setTimeout").mockImplementation((callback, delay, ...args) => {
+    if (delay === 10000) { expireFeedback = callback; return 0; }
+    return realSetTimeout(callback, delay, ...args);
+  });
   await act(async () => mockSocket.serverEmit("search_update", { matches: {} }));
 
   expect(store.get(matchState)).toBeNull();
   expect(mockNavigation.navigate).not.toHaveBeenCalled();
   expect(screen.getByText("Search")).toBeOnTheScreen();
-  await act(async () => jest.advanceTimersByTime(9999));
+  expect(setTimeoutSpy).toHaveBeenCalledWith(expect.any(Function), 10000);
   expect(screen.getByText(/No Users found/)).toBeOnTheScreen();
-  await act(async () => jest.advanceTimersByTime(1));
+  await act(async () => expireFeedback());
   expect(screen.queryByText(/No Users found/)).toBeNull();
 });
 
