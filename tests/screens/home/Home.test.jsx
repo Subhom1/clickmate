@@ -165,11 +165,11 @@ it("uses a suggested tag as the submitted search query", async () => {
 });
 
 it("clears a stale match for an empty result and expires the no-result feedback after ten seconds", async () => {
-  jest.useFakeTimers();
   const { store } = await renderHome();
   await act(async () => store.set(matchState, { user: { _id: "old-1", fullname: "Old Friend" } }));
   await fireEvent.changeText(screen.getByPlaceholderText("Type your current mood"), "coffee");
   await fireEvent.press(screen.getByText("Search"));
+  jest.useFakeTimers();
   await act(async () => mockSocket.serverEmit("search_update", { matches: {} }));
 
   expect(store.get(matchState)).toBeNull();

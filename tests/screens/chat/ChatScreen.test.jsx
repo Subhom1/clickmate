@@ -204,7 +204,6 @@ describe("ChatScreen", () => {
   });
 
   it("reloads cleared history after server confirmation and expires the toast", async () => {
-    jest.useFakeTimers();
     axios.get
       .mockResolvedValueOnce({ data: { _id: "chat-1", messages: [{ sender: "friend-1", content: "Old history" }] } })
       .mockResolvedValueOnce({ data: { _id: "chat-1", messages: [] } });
@@ -213,6 +212,7 @@ describe("ChatScreen", () => {
 
     await fireEvent.press(screen.getByText("delete"));
     expect(screen.getByText("Old history")).toBeOnTheScreen();
+    jest.useFakeTimers();
     await act(async () => mockSocket.serverEmit("messagesCleared"));
 
     await waitFor(() => expect(screen.queryByText("Old history")).toBeNull());
