@@ -10,7 +10,7 @@ The current Explore screen has a plain title, fixed carousel sizing, and no empt
 
 | # | Microtask | Why it is needed | Done when | Status / PR |
 | --- | --- | --- | --- | --- |
-| 1 | Show a useful empty state when Explore loads no activities. | A successful empty API response currently leaves a blank page below the title. | Empty, loading, error, and retry each have a focused screen test. | [Draft PR #22](https://github.com/Subhom1/clickmate/pull/22); native visual review and CI pending. |
+| 1 | Show a useful empty state when Explore loads no activities. | A successful empty API response currently leaves a blank page below the title. | Empty, loading, error, and retry each have a focused screen test. | [Draft PR #22](https://github.com/Subhom1/clickmate/pull/22); native visual review pending. |
 | 2 | Align the Explore heading and page spacing with Home. | Home uses a clear heading, helper line, and 22 px page gutter; Explore uses different spacing and offers no explanation of the page. | The heading and helper text render on small and large widths without clipping. | Pending |
 | 3 | Make activity cards responsive. | Carousel height and width are calculated from a fixed window width, and card heights differ by platform. | Cards resize with the viewport and remain fully tappable; carousel tests cover selection. | Pending |
 | 4 | Give every category a readable title and count. | Only hikes and movies have titles; a new API category currently gets an empty heading. | Known labels stay intact, unknown categories have readable labels, and counts match visible activities. | Pending |
