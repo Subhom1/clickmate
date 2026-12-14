@@ -30,6 +30,11 @@ export default function Explore({ route }) {
 
     try {
       const res = await axios.get(`${API_BASE_URL}/explore`);
+      if (!Array.isArray(res.data) || !res.data.every(
+        (category) => typeof category?.category === "string" && Array.isArray(category.list)
+      )) {
+        throw new Error("Invalid Explore response");
+      }
       setExploreState(res.data);
     } catch (e) {
       console.error(e, "Error loading explore activities");
@@ -44,6 +49,9 @@ export default function Explore({ route }) {
   }, []);
   const platform = route.params?.platform;
   const width = Dimensions.get("window").width;
+  const availableExplores = explores?.filter(
+    (category) => Array.isArray(category?.list) && category.list.length > 0
+  ) ?? [];
   const onPressTiles = (item, itemMain) => {
     navigation.navigate("ExploreSearch", {
       item,
@@ -88,9 +96,26 @@ export default function Explore({ route }) {
               <Text className="text-white font-medium">Try again</Text>
             </Pressable>
           </View>
+        ) : availableExplores.length === 0 ? (
+          <View className="flex-1 justify-center items-center px-8">
+            <Text className="text-lg font-bold text-secondary_green_deep text-center">
+              No activities yet
+            </Text>
+            <Text className="text-primary_gray text-center mt-2 mb-5">
+              Check back soon for things to do together.
+            </Text>
+            <Pressable
+              onPress={getExplores}
+              accessibilityRole="button"
+              accessibilityLabel="Refresh activities"
+              className="bg-primary_green rounded-3xl px-6 py-3"
+            >
+              <Text className="text-white font-medium">Refresh</Text>
+            </Pressable>
+          </View>
         ) : (
           <FlatList
-            data={explores}
+            data={availableExplores}
             renderItem={renderItem}
             keyExtractor={(item, index) => index.toString()}
             contentContainerStyle={{ paddingBottom: 20 }}
