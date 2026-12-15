@@ -75,6 +75,37 @@ describe("Explore", () => {
     await waitFor(() => expect(axios.get).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByText("Try again")).toBeNull());
   });
+
+  it("explains an empty response and refreshes when activities appear", async () => {
+    axios.get.mockResolvedValueOnce({ data: [] }).mockResolvedValueOnce({
+      data: [{ category: "hikes", list: [{ text: "Coastal walk", imgUrl: "/walk.jpg" }] }],
+    });
+    await renderExplore();
+
+    expect(await screen.findByText("No activities yet")).toBeOnTheScreen();
+    expect(screen.getByText("Check back soon for things to do together.")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole("button", { name: "Refresh activities" }));
+    expect(await screen.findByText("Coastal walk")).toBeOnTheScreen();
+    expect(screen.queryByText("No activities yet")).toBeNull();
+    expect(axios.get).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not show empty categories as activity sections", async () => {
+    axios.get.mockResolvedValue({ data: [{ category: "hikes", list: [] }] });
+    await renderExplore();
+
+    expect(await screen.findByText("No activities yet")).toBeOnTheScreen();
+    expect(screen.queryByText("Hikes to do together")).toBeNull();
+  });
+
+  it("treats a malformed response as a load error", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    axios.get.mockResolvedValue({ data: { category: "hikes" } });
+    await renderExplore();
+
+    expect(await screen.findByText("We couldn't load activities right now.")).toBeOnTheScreen();
+    expect(screen.queryByText("No activities yet")).toBeNull();
+  });
 });
 
 
