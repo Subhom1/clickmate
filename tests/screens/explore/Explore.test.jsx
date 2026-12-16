@@ -27,12 +27,12 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-const renderExplore = async (initialData = null) => {
+const renderExplore = async (initialData = null, platform = "ios") => {
   const store = createStore();
   if (initialData) store.set(exploreState, initialData);
   const view = await render(
     <Provider store={store}>
-      <Explore route={{ params: { platform: "ios" } }} />
+      <Explore route={{ params: { platform } }} />
     </Provider>
   );
   return { ...view, store };
@@ -41,6 +41,15 @@ const renderExplore = async (initialData = null) => {
 afterEach(() => jest.restoreAllMocks());
 
 describe("Explore", () => {
+  it.each(["ios", "android"])("keeps the page introduction visible on %s", async (platform) => {
+    axios.get.mockResolvedValue({ data: [] });
+    await renderExplore(null, platform);
+
+    expect(await screen.findByText("No activities yet")).toBeOnTheScreen();
+    expect(screen.getByRole("header", { name: "Explore" })).toBeOnTheScreen();
+    expect(screen.getByText("Find things to do together.")).toBeOnTheScreen();
+  });
+
   it("shows a loading state while fetching activities", async () => {
     axios.get.mockReturnValue(new Promise(() => {}));
     await renderExplore();
