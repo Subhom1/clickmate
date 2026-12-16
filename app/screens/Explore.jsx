@@ -7,6 +7,7 @@ import {
   FlatList,
   ActivityIndicator,
   Pressable,
+  StyleSheet,
 } from "react-native";
 import React, { useState, useEffect } from "react";
 import { useAtom, useSetAtom } from "jotai";
@@ -16,6 +17,7 @@ import { API_BASE_URL } from "../../constant";
 import { getCategoryTitle } from "../utils/explore";
 import CarouselComp from "../components/CarouselComp";
 import { useNavigation } from "@react-navigation/native";
+import colors from "../theme/colors";
 
 export default function Explore({ route }) {
   const [explores] = useAtom(exploreState);
@@ -75,8 +77,11 @@ export default function Explore({ route }) {
   return (
     <SafeAreaView className="flex-1 bg-white">
       <StatusBar style="auto" />
-      <View className={`flex-1 ml-7 ${platform == "ios" ? "mt-5" : "mt-16"} `}>
-        <Text className="text-2xl font-bold mb-5">Explore</Text>
+      <View style={styles.content}>
+        <View style={styles.header}>
+          <Text accessibilityRole="header" style={styles.heading}>Explore</Text>
+          <Text style={styles.description}>Find things to do together.</Text>
+        </View>
         {isLoading ? (
           <View className="flex-1 justify-center items-center">
             <ActivityIndicator size="large" color="#67AB0F" />
@@ -118,10 +123,17 @@ export default function Explore({ route }) {
             data={availableExplores}
             renderItem={renderItem}
             keyExtractor={(item, index) => index.toString()}
-            contentContainerStyle={{ paddingBottom: 20 }}
+            contentContainerStyle={{ paddingBottom: platform === "ios" ? 102 : 87 }}
           />
         )}
       </View>
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  content: { flex: 1, paddingHorizontal: 22, paddingTop: 8 },
+  header: { marginBottom: 8 },
+  heading: { fontSize: 28, fontWeight: "800", lineHeight: 34, color: colors.text_strong, letterSpacing: -0.8 },
+  description: { color: colors.text_muted, fontSize: 13, marginTop: 3 },
+});
