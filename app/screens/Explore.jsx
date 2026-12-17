@@ -3,7 +3,6 @@ import {
   View,
   Text,
   StatusBar,
-  Dimensions,
   FlatList,
   ActivityIndicator,
   Pressable,
@@ -50,7 +49,6 @@ export default function Explore({ route }) {
     getExplores();
   }, []);
   const platform = route.params?.platform;
-  const width = Dimensions.get("window").width;
   const availableExplores = explores?.filter(
     (category) => Array.isArray(category?.list) && category.list.length > 0
   ) ?? [];
@@ -68,7 +66,6 @@ export default function Explore({ route }) {
       </Text>
       <CarouselComp
         dataArr={item?.list}
-        width={width}
         onPress={onPressTiles}
         itemMain={item}
       />
