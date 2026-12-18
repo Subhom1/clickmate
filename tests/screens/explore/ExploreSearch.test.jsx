@@ -40,12 +40,12 @@ const route = {
   },
 };
 
-const renderSearch = async ({ user = { _id: "me-1" } } = {}) => {
+const renderSearch = async ({ user = { _id: "me-1" }, searchRoute = route } = {}) => {
   const store = createStore();
   store.set(userState, user);
   const view = await render(
     <Provider store={store}>
-      <ExploreSearch route={route} />
+      <ExploreSearch route={searchRoute} />
       <MatchProbe />
     </Provider>
   );
@@ -55,6 +55,13 @@ const renderSearch = async ({ user = { _id: "me-1" } } = {}) => {
 afterEach(() => jest.restoreAllMocks());
 
 describe("ExploreSearch", () => {
+  it("shows a readable heading for a newly supplied category", async () => {
+    await renderSearch({ searchRoute: { ...route, params: { ...route.params, itemTitle: "live_music" } } });
+
+    expect(screen.getByText("Live music")).toBeOnTheScreen();
+    expect(mockSocket.emit).toHaveBeenCalledWith("submit_keyword", { userId: "me-1", query: "live_music" });
+  });
+
   it("submits a search when the socket connects", async () => {
     await renderSearch();
     await waitFor(() => expect(io).toHaveBeenCalledWith("http://localhost:5051", { reconnectionAttempts: 5, auth: expect.any(Function) }));
