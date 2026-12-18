@@ -32,7 +32,8 @@ export default function Explore({ route }) {
     try {
       const res = await axios.get(`${API_BASE_URL}/explore`);
       if (!Array.isArray(res.data) || !res.data.every(
-        (category) => typeof category?.category === "string" && Array.isArray(category.list)
+        (category) => typeof category?.category === "string" &&
+          category.category.trim().length > 0 && Array.isArray(category.list)
       )) {
         throw new Error("Invalid Explore response");
       }
@@ -61,9 +62,14 @@ export default function Explore({ route }) {
   };
   const renderItem = ({ item }) => (
     <View style={{ marginBottom: 25 }}>
-      <Text className="font-bold text-lg mt-5 mb-3 capitalize">
-        {getCategoryTitle(item.category)}
-      </Text>
+      <View style={styles.sectionHeader}>
+        <Text accessibilityRole="header" style={styles.categoryTitle}>
+          {getCategoryTitle(item.category)}
+        </Text>
+        <Text style={styles.categoryCount}>
+          {item.list.length} {item.list.length === 1 ? "activity" : "activities"}
+        </Text>
+      </View>
       <CarouselComp
         dataArr={item?.list}
         onPress={onPressTiles}
@@ -133,4 +139,7 @@ const styles = StyleSheet.create({
   header: { marginBottom: 8 },
   heading: { fontSize: 28, fontWeight: "800", lineHeight: 34, color: colors.text_strong, letterSpacing: -0.8 },
   description: { color: colors.text_muted, fontSize: 13, marginTop: 3 },
+  sectionHeader: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 20, marginBottom: 12 },
+  categoryTitle: { flexShrink: 1, fontSize: 18, fontWeight: "700", color: colors.text_strong },
+  categoryCount: { fontSize: 12, fontWeight: "600", color: colors.secondary_green_deep, backgroundColor: colors.surface_green, borderRadius: 12, paddingHorizontal: 9, paddingVertical: 5, overflow: "hidden" },
 });

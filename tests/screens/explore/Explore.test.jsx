@@ -65,12 +65,31 @@ describe("Explore", () => {
     await renderExplore();
 
     expect(await screen.findByText("Hikes to do together")).toBeOnTheScreen();
+    expect(screen.getByText("1 activity")).toBeOnTheScreen();
     await fireEvent.press(screen.getByText("Coastal walk"));
     expect(mockNavigate).toHaveBeenCalledWith("ExploreSearch", {
       item: { text: "Coastal walk", imgUrl: "/walk.jpg" },
       itemTitle: "hikes",
       platform: "ios",
     });
+  });
+
+  it("labels new categories and counts only their visible activities", async () => {
+    axios.get.mockResolvedValue({ data: [
+      { category: "hikes", list: [{ text: "Cliff walk" }, { text: "Forest trail" }] },
+      { category: "live_music", list: [{ text: "Jazz night" }] },
+      { category: "empty_category", list: [] },
+    ] });
+    await renderExplore();
+
+    expect(await screen.findByRole("header", { name: "Hikes to do together" })).toBeOnTheScreen();
+    expect(screen.getByRole("header", { name: "Live music" })).toBeOnTheScreen();
+    expect(screen.getByText("2 activities")).toBeOnTheScreen();
+    expect(screen.getByText("1 activity")).toBeOnTheScreen();
+    expect(screen.queryByText("Empty category")).toBeNull();
+
+    await fireEvent.press(screen.getByText("Jazz night"));
+    expect(mockNavigate).toHaveBeenCalledWith("ExploreSearch", expect.objectContaining({ itemTitle: "live_music" }));
   });
 
   it("shows a retry action after a failed request", async () => {
@@ -107,9 +126,12 @@ describe("Explore", () => {
     expect(screen.queryByText("Hikes to do together")).toBeNull();
   });
 
-  it("treats a malformed response as a load error", async () => {
+  it.each([
+    { category: "hikes" },
+    [{ category: "   ", list: [{ text: "Unsearchable activity" }] }],
+  ])("treats malformed or unsearchable categories as a load error", async (data) => {
     jest.spyOn(console, "error").mockImplementation(() => {});
-    axios.get.mockResolvedValue({ data: { category: "hikes" } });
+    axios.get.mockResolvedValue({ data });
     await renderExplore();
 
     expect(await screen.findByText("We couldn't load activities right now.")).toBeOnTheScreen();
