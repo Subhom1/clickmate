@@ -8,7 +8,6 @@ import {
   Pressable,
   ScrollView,
   ActivityIndicator,
-  Alert,
 } from "react-native";
 import React, { useState, useEffect } from "react";
 import { useNavigation } from "@react-navigation/native";
@@ -21,17 +20,25 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { acquireAuthenticatedSocket, releaseAuthenticatedSocket } from "../network/socket";
 import colors from "../theme/colors";
 
+const failureMessages = {
+  no_match: ["No match for this activity yet.", "Try again or choose another activity."],
+  connection_error: ["Search connection lost.", "Check your connection, then try again."],
+  error: ["Search couldn't be completed.", "Please try again."],
+};
+
 export default function ExploreSearch({ route }) {
   const [socket, setSocket] = useState(null);
   const setMatchResult = useSetAtom(matchState);
   const userData = useAtomValue(userState);
-  const [noResult, setNoResult] = useState(false);
+  const [searchState, setSearchState] = useState("connecting");
   const navigation = useNavigation();
   const { platform, item, itemTitle } = route.params ?? {};
   const query = `${itemTitle || ""}`.trim();
+  const failureMessage = failureMessages[searchState];
 
   useEffect(() => {
     if (!userData?._id || !query) {
+      setSearchState("error");
       return;
     }
 
@@ -39,7 +46,7 @@ export default function ExploreSearch({ route }) {
     setSocket(newSocket);
     let submittedOnConnection = false;
     const submitSearch = () => {
-      setNoResult(false);
+      setSearchState("searching");
       newSocket.emit("submit_keyword", {
         userId: userData._id,
         query,
@@ -53,7 +60,10 @@ export default function ExploreSearch({ route }) {
         submitSearch();
       }
     };
-    const onDisconnect = () => { submittedOnConnection = false; };
+    const onDisconnect = () => {
+      submittedOnConnection = false;
+      setSearchState("connection_error");
+    };
     const onSearchUpdate = (data) => {
       const match = data?.matches;
 
@@ -62,17 +72,19 @@ export default function ExploreSearch({ route }) {
         navigation.navigate("Result", { platform });
       } else {
         setMatchResult(null);
-        setNoResult(true);
+        setSearchState("no_match");
       }
     };
-    const onError = (error) => {
-      console.error("Error from server:", error.message);
-      Alert.alert("Error", error.message || "Something went wrong");
+    const onError = () => setSearchState("error");
+    const onConnectError = () => {
+      submittedOnConnection = false;
+      setSearchState("connection_error");
     };
     newSocket.on("connect", onConnect);
     newSocket.on("disconnect", onDisconnect);
     newSocket.on("search_update", onSearchUpdate);
     newSocket.on("error", onError);
+    newSocket.on("connect_error", onConnectError);
     // Another screen may have opened the connection already.
     if (newSocket.connected) onConnect();
 
@@ -81,6 +93,7 @@ export default function ExploreSearch({ route }) {
       newSocket.off("disconnect", onDisconnect);
       newSocket.off("search_update", onSearchUpdate);
       newSocket.off("error", onError);
+      newSocket.off("connect_error", onConnectError);
       releaseAuthenticatedSocket(userData._id, newSocket);
     };
   }, [navigation, query, setMatchResult, userData?._id]);
@@ -92,12 +105,17 @@ export default function ExploreSearch({ route }) {
     navigation.goBack();
   };
   const tryAgain = () => {
-    if (!socket?.connected || !userData?._id) {
-      Alert.alert("Connection unavailable", "Please try again in a moment");
+    if (!socket || !userData?._id || !query) {
+      setSearchState("error");
+      return;
+    }
+    if (!socket.connected) {
+      setSearchState("connecting");
+      socket.connect();
       return;
     }
 
-    setNoResult(false);
+    setSearchState("searching");
     socket.emit("submit_keyword", {
       userId: userData._id,
       query,
@@ -129,16 +147,25 @@ export default function ExploreSearch({ route }) {
         </View>
 
         <View accessibilityLiveRegion="polite" style={styles.status}>
-          {noResult ? (
-            <Text style={styles.errorText}>No Users found, Try again or Try different.</Text>
-          ) : (
+          {!failureMessage ? (
             <>
               <ActivityIndicator size="small" color={colors.primary_green} />
-              <Text style={styles.statusText}>Looking for someone to join you.</Text>
+              <Text style={styles.statusText}>
+                {searchState === "connecting" ? "Connecting to search…" : "Looking for someone to join you."}
+              </Text>
             </>
+          ) : (
+            <View style={styles.statusMessage}>
+              <Text style={styles.errorText}>
+                {failureMessage[0]}
+              </Text>
+              <Text style={styles.statusText}>
+                {failureMessage[1]}
+              </Text>
+            </View>
           )}
         </View>
-        {noResult ? (
+        {failureMessage ? (
           <TouchableOpacity accessibilityRole="button" style={styles.primaryAction} onPress={tryAgain}>
             <Text style={styles.primaryActionText}>Try again</Text>
           </TouchableOpacity>
@@ -147,6 +174,11 @@ export default function ExploreSearch({ route }) {
             <Text style={styles.secondaryActionText}>Cancel</Text>
           </TouchableOpacity>
         )}
+        {failureMessage ? (
+          <TouchableOpacity accessibilityRole="button" style={styles.backAction} onPress={handleCancelSearch}>
+            <Text style={styles.secondaryActionText}>Choose another activity</Text>
+          </TouchableOpacity>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -176,10 +208,12 @@ const styles = StyleSheet.create({
     elevation: 5, // Box shadow for Android
   },
   status: { minHeight: 58, marginTop: 24, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
+  statusMessage: { alignItems: "center", gap: 6 },
   statusText: { fontSize: 14, fontWeight: "600", color: colors.text_muted, textAlign: "center" },
   errorText: { fontSize: 14, fontWeight: "600", color: colors.primary_red, textAlign: "center" },
   primaryAction: { alignSelf: "center", width: 180, minHeight: 48, borderRadius: 24, backgroundColor: colors.secondary_green_deep, alignItems: "center", justifyContent: "center", marginTop: 16 },
   primaryActionText: { color: colors.surface, fontWeight: "700", fontSize: 14 },
   secondaryAction: { alignSelf: "center", width: 180, minHeight: 48, borderRadius: 24, borderWidth: 1, borderColor: colors.border_green, alignItems: "center", justifyContent: "center", marginTop: 16 },
   secondaryActionText: { color: colors.secondary_green_deep, fontWeight: "700", fontSize: 14 },
+  backAction: { alignSelf: "center", minHeight: 48, paddingHorizontal: 16, alignItems: "center", justifyContent: "center", marginTop: 8 },
 });

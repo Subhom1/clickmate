@@ -107,7 +107,7 @@ it("recovers from an empty search into a fresh result without reviving a stale m
   await act(async () => store.set(matchState, { user: { _id: "old", fullname: "Old Match" } }));
   await act(async () => searchSocket.serverEmit("search_update", { matches: null }));
   expect(store.get(matchState)).toBeNull();
-  expect(screen.getByText(/No Users found/)).toBeOnTheScreen();
+  expect(screen.getByText("No match for this activity yet.")).toBeOnTheScreen();
   expect(mockNavigation.navigate).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByText("Try again"));
   expect(searchSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(2);
