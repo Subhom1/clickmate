@@ -171,7 +171,7 @@ it("distinguishes a dropped connection from no match and resumes on reconnect", 
   await renderSearch();
   mockSocket.connected = false;
   await act(async () => mockSocket.serverEmit("disconnect"));
-  expect(screen.getByText("Search connection lost.")).toBeOnTheScreen();
+  expect(screen.getByText("Can't connect to search.")).toBeOnTheScreen();
   expect(screen.getByText("Check your connection, then try again.")).toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "Try again" })).toBeOnTheScreen();
   mockSocket.connected = true;
@@ -184,7 +184,7 @@ it("shows a connection failure and lets the user return to Explore", async () =>
   await renderSearch();
   mockSocket.connected = false;
   await act(async () => mockSocket.serverEmit("connect_error", new Error("server unavailable")));
-  expect(screen.getByText("Search connection lost.")).toBeOnTheScreen();
+  expect(screen.getByText("Can't connect to search.")).toBeOnTheScreen();
   await fireEvent.press(screen.getByRole("button", { name: "Choose another activity" }));
   expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
   expect(mockSocket.emit.mock.calls.filter(([event]) => event === "cancel_search")).toHaveLength(0);

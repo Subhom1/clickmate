@@ -22,7 +22,7 @@ import colors from "../theme/colors";
 
 const failureMessages = {
   no_match: ["No match for this activity yet.", "Try again or choose another activity."],
-  connection_error: ["Search connection lost.", "Check your connection, then try again."],
+  connection_error: ["Can't connect to search.", "Check your connection, then try again."],
   error: ["Search couldn't be completed.", "Please try again."],
 };
 
