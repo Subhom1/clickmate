@@ -6,6 +6,8 @@ import {
   StyleSheet,
   TouchableOpacity,
   Pressable,
+  ScrollView,
+  ActivityIndicator,
   Alert,
 } from "react-native";
 import React, { useState, useEffect } from "react";
@@ -17,6 +19,7 @@ import { userState } from "../state/atoms/UserState";
 import { matchState } from "../state/atoms/MatchState";
 import { useAtomValue, useSetAtom } from "jotai";
 import { acquireAuthenticatedSocket, releaseAuthenticatedSocket } from "../network/socket";
+import colors from "../theme/colors";
 
 export default function ExploreSearch({ route }) {
   const [socket, setSocket] = useState(null);
@@ -102,61 +105,67 @@ export default function ExploreSearch({ route }) {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-white">
+    <SafeAreaView style={styles.safeArea}>
       <StatusBar style="auto" />
-      <View className={`flex-1 mx-7 ${platform == "ios" ? "mt-5" : "mt-16"} `}>
-        <View className="flex-row items-center ">
-          <Pressable onPress={handleCancelSearch}>
-            <Icon name="arrow-back-ios-new" size={20} />
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <View style={styles.header}>
+          <Pressable
+            onPress={handleCancelSearch}
+            accessibilityRole="button"
+            accessibilityLabel="Back to Explore"
+            style={styles.backButton}
+          >
+            <Icon name="arrow-back-ios-new" size={20} color={colors.text_strong} />
           </Pressable>
-          <Text className="text-xl font-semibold ml-5">
+          <Text accessibilityRole="header" style={styles.heading}>
             {getCategoryTitle(itemTitle)}
           </Text>
         </View>
+        <Text style={styles.description}>Find someone to enjoy this activity with.</Text>
 
-        <View className="mt-32">
-          <View style={styles.carouselItemContainer}>
-            <ActivityImage item={item} testID="selected-activity-image" />
-          </View>
-          {!noResult ? (
-            <Text className="my-5 text-center text-sm font-medium">
-              Searching for a budy. . .
-            </Text>
-          ) : (
-            <Text className="text-primary_red text-sm font-medium text-center my-5">
-              No Users found,
-              Try again or Try different.
-            </Text>
-          )}
+        <Text style={styles.sectionLabel}>SELECTED ACTIVITY</Text>
+        <View style={styles.carouselItemContainer}>
+          <ActivityImage item={item} testID="selected-activity-image" />
+        </View>
+
+        <View accessibilityLiveRegion="polite" style={styles.status}>
           {noResult ? (
-            <TouchableOpacity
-              className="mt-5 rounded-3xl w-32 py-3 self-center bg-primary_blue"
-              onPress={tryAgain}
-            >
-              <Text className="text-center text-sm text-white">Try again</Text>
-            </TouchableOpacity>
+            <Text style={styles.errorText}>No Users found, Try again or Try different.</Text>
           ) : (
-            <TouchableOpacity
-              className="mt-5 rounded-3xl w-32 py-3 self-center bg-primary_red"
-              onPress={handleCancelSearch}
-            >
-              <Text className="text-center text-sm text-white">Cancel</Text>
-            </TouchableOpacity>
+            <>
+              <ActivityIndicator size="small" color={colors.primary_green} />
+              <Text style={styles.statusText}>Looking for someone to join you.</Text>
+            </>
           )}
         </View>
-      </View>
+        {noResult ? (
+          <TouchableOpacity accessibilityRole="button" style={styles.primaryAction} onPress={tryAgain}>
+            <Text style={styles.primaryActionText}>Try again</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity accessibilityRole="button" style={styles.secondaryAction} onPress={handleCancelSearch}>
+            <Text style={styles.secondaryActionText}>Cancel</Text>
+          </TouchableOpacity>
+        )}
+      </ScrollView>
     </SafeAreaView>
   );
 }
 const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: colors.surface },
+  content: { flexGrow: 1, paddingHorizontal: 22, paddingTop: 8, paddingBottom: 32 },
+  header: { flexDirection: "row", alignItems: "center", gap: 8 },
+  backButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  heading: { flex: 1, fontSize: 24, lineHeight: 30, fontWeight: "800", color: colors.text_strong },
+  description: { marginTop: 8, fontSize: 14, lineHeight: 20, color: colors.text_muted },
+  sectionLabel: { marginTop: 36, marginBottom: 12, fontSize: 12, letterSpacing: 1.5, fontWeight: "700", color: colors.text_muted },
   carouselItemContainer: {
     backgroundColor: "white",
-    height: 170,
     width: "100%",
-    justifyContent: "center",
-    alignItems: "center",
+    maxWidth: 380,
+    aspectRatio: 1.75,
+    alignSelf: "center",
     borderRadius: 22,
-    marginRight: 15,
     shadowColor: "#000", // Shadow for iOS
     shadowOffset: {
       width: 0,
@@ -166,4 +175,11 @@ const styles = StyleSheet.create({
     shadowRadius: 3.84,
     elevation: 5, // Box shadow for Android
   },
+  status: { minHeight: 58, marginTop: 24, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
+  statusText: { fontSize: 14, fontWeight: "600", color: colors.text_muted, textAlign: "center" },
+  errorText: { fontSize: 14, fontWeight: "600", color: colors.primary_red, textAlign: "center" },
+  primaryAction: { alignSelf: "center", width: 180, minHeight: 48, borderRadius: 24, backgroundColor: colors.secondary_green_deep, alignItems: "center", justifyContent: "center", marginTop: 16 },
+  primaryActionText: { color: colors.surface, fontWeight: "700", fontSize: 14 },
+  secondaryAction: { alignSelf: "center", width: 180, minHeight: 48, borderRadius: 24, borderWidth: 1, borderColor: colors.border_green, alignItems: "center", justifyContent: "center", marginTop: 16 },
+  secondaryActionText: { color: colors.secondary_green_deep, fontWeight: "700", fontSize: 14 },
 });
