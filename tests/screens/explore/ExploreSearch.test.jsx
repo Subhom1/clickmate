@@ -58,7 +58,7 @@ describe("ExploreSearch", () => {
   it("shows a readable heading for a newly supplied category", async () => {
     await renderSearch({ searchRoute: { ...route, params: { ...route.params, itemTitle: "live_music" } } });
 
-    expect(screen.getByText("Live music")).toBeOnTheScreen();
+    expect(screen.getByRole("header", { name: "Live music" })).toBeOnTheScreen();
     expect(mockSocket.emit).toHaveBeenCalledWith("submit_keyword", { userId: "me-1", query: "live_music" });
   });
 
@@ -71,7 +71,12 @@ describe("ExploreSearch", () => {
       userId: "me-1",
       query: "hikes",
     });
-    expect(screen.getByText("Searching for a budy. . .")).toBeOnTheScreen();
+    expect(screen.getByRole("header", { name: "Hikes to do together" })).toBeOnTheScreen();
+    expect(screen.getByText("Find someone to enjoy this activity with.")).toBeOnTheScreen();
+    expect(screen.getByText("SELECTED ACTIVITY")).toBeOnTheScreen();
+    expect(screen.getByText("Coastal walk")).toBeOnTheScreen();
+    expect(screen.getByText("Looking for someone to join you.")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Back to Explore" })).toBeOnTheScreen();
     expect(screen.getByTestId("selected-activity-image").props.source).toEqual({
       uri: "http://localhost:5051/walk.jpg",
     });
@@ -93,12 +98,22 @@ describe("ExploreSearch", () => {
     await act(async () => mockSocket.serverEmit("search_update", { matches: null }));
 
     expect(screen.getByText(/No Users found/)).toBeOnTheScreen();
+    expect(screen.getByText("Coastal walk")).toBeOnTheScreen();
+    expect(screen.queryByText("Looking for someone to join you.")).toBeNull();
     await fireEvent.press(screen.getByText("Try again"));
     expect(mockSocket.emit).toHaveBeenCalledWith("submit_keyword", { userId: "me-1", query: "hikes" });
 
     await fireEvent.press(screen.getByText("Cancel"));
     expect(mockSocket.emit).toHaveBeenCalledWith("cancel_search", { userId: "me-1" });
     expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns to Explore through the labeled back control", async () => {
+    await renderSearch();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Back to Explore" }));
+    expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+    expect(mockSocket.emit).toHaveBeenCalledWith("cancel_search", { userId: "me-1" });
   });
 
   it("does not connect without a user id and releases the socket on unmount", async () => {
