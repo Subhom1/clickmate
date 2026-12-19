@@ -1,7 +1,7 @@
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Provider, createStore, useAtomValue } from "jotai";
-import { Alert, Text } from "react-native";
+import { Text } from "react-native";
 import io from "socket.io-client";
 import ExploreSearch from "../../../app/screens/ExploreSearch";
 import { userState } from "../../../app/state/atoms/UserState";
@@ -82,6 +82,17 @@ describe("ExploreSearch", () => {
     });
   });
 
+  it("shows connection progress before the first socket connection", async () => {
+    mockSocket.connected = false;
+    await renderSearch();
+    expect(screen.getByText("Connecting to search…")).toBeOnTheScreen();
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(0);
+    mockSocket.connected = true;
+    await act(async () => mockSocket.serverEmit("connect"));
+    expect(screen.getByText("Looking for someone to join you.")).toBeOnTheScreen();
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(1);
+  });
+
   it("stores a found match and opens the result screen", async () => {
     const { store } = await renderSearch();
     const match = { user: { _id: "friend-1", fullname: "Alex Friend" } };
@@ -97,7 +108,9 @@ describe("ExploreSearch", () => {
     await renderSearch();
     await act(async () => mockSocket.serverEmit("search_update", { matches: null }));
 
-    expect(screen.getByText(/No Users found/)).toBeOnTheScreen();
+    expect(screen.getByText("No match for this activity yet.")).toBeOnTheScreen();
+    expect(screen.getByText("Try again or choose another activity.")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Choose another activity" })).toBeOnTheScreen();
     expect(screen.getByText("Coastal walk")).toBeOnTheScreen();
     expect(screen.queryByText("Looking for someone to join you.")).toBeNull();
     await fireEvent.press(screen.getByText("Try again"));
@@ -139,20 +152,52 @@ it("clears an earlier match when the server returns an invalid match", async () 
 
   expect(store.get(matchState)).toBeNull();
   expect(screen.getByText("no match")).toBeOnTheScreen();
-  expect(screen.getByText(/No Users found/)).toBeOnTheScreen();
+  expect(screen.getByText("No match for this activity yet.")).toBeOnTheScreen();
   expect(mockNavigation.navigate).not.toHaveBeenCalled();
 });
 
-it("keeps the no-result state when retrying a disconnected socket", async () => {
-  jest.spyOn(Alert, "alert").mockImplementation(() => {});
+it("shows connection recovery when retrying a disconnected socket", async () => {
   await renderSearch();
   await act(async () => mockSocket.serverEmit("search_update", { matches: null }));
   mockSocket.connected = false;
   await fireEvent.press(screen.getByText("Try again"));
 
-  expect(Alert.alert).toHaveBeenCalledWith("Connection unavailable", "Please try again in a moment");
+  expect(mockSocket.connect).toHaveBeenCalledTimes(1);
   expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(1);
-  expect(screen.getByText(/No Users found/)).toBeOnTheScreen();
+  expect(screen.getByText("Connecting to search…")).toBeOnTheScreen();
+});
+
+it("distinguishes a dropped connection from no match and resumes on reconnect", async () => {
+  await renderSearch();
+  mockSocket.connected = false;
+  await act(async () => mockSocket.serverEmit("disconnect"));
+  expect(screen.getByText("Can't connect to search.")).toBeOnTheScreen();
+  expect(screen.getByText("Check your connection, then try again.")).toBeOnTheScreen();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeOnTheScreen();
+  mockSocket.connected = true;
+  await act(async () => mockSocket.serverEmit("connect"));
+  expect(screen.getByText("Looking for someone to join you.")).toBeOnTheScreen();
+  expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(2);
+});
+
+it("shows a connection failure and lets the user return to Explore", async () => {
+  await renderSearch();
+  mockSocket.connected = false;
+  await act(async () => mockSocket.serverEmit("connect_error", new Error("server unavailable")));
+  expect(screen.getByText("Can't connect to search.")).toBeOnTheScreen();
+  await fireEvent.press(screen.getByRole("button", { name: "Choose another activity" }));
+  expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+  expect(mockSocket.emit.mock.calls.filter(([event]) => event === "cancel_search")).toHaveLength(0);
+});
+
+it("shows a recoverable search error without exposing server error text", async () => {
+  await renderSearch();
+  await act(async () => mockSocket.serverEmit("error", { message: "private server detail" }));
+  expect(screen.getByText("Search couldn't be completed.")).toBeOnTheScreen();
+  expect(screen.queryByText("private server detail")).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+  expect(screen.getByText("Looking for someone to join you.")).toBeOnTheScreen();
+  expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(2);
 });
 
 it("returns from a disconnected search without sending cancellation", async () => {

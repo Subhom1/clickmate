@@ -13,6 +13,7 @@ export function createSocketMock() {
       return socket;
     }),
     emit: jest.fn(() => socket),
+    connect: jest.fn(() => socket),
     disconnect: jest.fn(() => {
       listeners.clear();
       return socket;
