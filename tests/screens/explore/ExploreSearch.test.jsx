@@ -150,6 +150,17 @@ describe("ExploreSearch", () => {
     expect(mockSocket.disconnect).toHaveBeenCalledTimes(1);
   });
 
+  it("does not start a search if the user leaves before the socket connects", async () => {
+    mockSocket.connected = false;
+    const view = await renderSearch();
+    await fireEvent.press(screen.getByRole("button", { name: "Back to Explore" }));
+    mockSocket.connected = true;
+    await act(async () => mockSocket.serverEmit("connect"));
+    await act(async () => view.unmount());
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(0);
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "cancel_search")).toHaveLength(0);
+  });
+
   it("does not cancel a completed no-match search on exit", async () => {
     const view = await renderSearch();
     await act(async () => mockSocket.serverEmit("search_update", { matches: null }));
