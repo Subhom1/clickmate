@@ -73,6 +73,7 @@ async function startSearch() {
 async function findMatch(searchSocket) {
   await act(async () => searchSocket.serverEmit("search_update", { matches: { user: friend } }));
   expect(screen.getByText("Alex Friend")).toBeOnTheScreen();
+  expect(searchSocket.emit.mock.calls.filter(([event]) => event === "cancel_search")).toHaveLength(0);
   expect(searchSocket.disconnect).toHaveBeenCalledTimes(1);
 }
 

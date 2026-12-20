@@ -122,11 +122,51 @@ describe("ExploreSearch", () => {
   });
 
   it("returns to Explore through the labeled back control", async () => {
-    await renderSearch();
+    const view = await renderSearch();
 
     await fireEvent.press(screen.getByRole("button", { name: "Back to Explore" }));
     expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
-    expect(mockSocket.emit).toHaveBeenCalledWith("cancel_search", { userId: "me-1" });
+    await act(async () => mockSocket.serverEmit("search_update", { matches: { user: { _id: "late" } } }));
+    expect(mockNavigation.navigate).not.toHaveBeenCalled();
+    await act(async () => view.unmount());
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "cancel_search")).toHaveLength(1);
+  });
+
+  it("cancels an active search when native back or another route unmounts it", async () => {
+    const view = await renderSearch();
+    await act(async () => view.unmount());
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "cancel_search")).toEqual([
+      ["cancel_search", { userId: "me-1" }],
+    ]);
+    expect(mockSocket.off).toHaveBeenCalledWith("search_update", expect.any(Function));
+  });
+
+  it("cancels the active search when the user session is cleared", async () => {
+    const { store } = await renderSearch();
+    await act(async () => store.set(userState, null));
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "cancel_search")).toEqual([
+      ["cancel_search", { userId: "me-1" }],
+    ]);
+    expect(mockSocket.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not start a search if the user leaves before the socket connects", async () => {
+    mockSocket.connected = false;
+    const view = await renderSearch();
+    await fireEvent.press(screen.getByRole("button", { name: "Back to Explore" }));
+    mockSocket.connected = true;
+    await act(async () => mockSocket.serverEmit("connect"));
+    await act(async () => view.unmount());
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(0);
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "cancel_search")).toHaveLength(0);
+  });
+
+  it("does not cancel a completed no-match search on exit", async () => {
+    const view = await renderSearch();
+    await act(async () => mockSocket.serverEmit("search_update", { matches: null }));
+    await fireEvent.press(screen.getByRole("button", { name: "Choose another activity" }));
+    await act(async () => view.unmount());
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "cancel_search")).toHaveLength(0);
   });
 
   it("does not connect without a user id and releases the socket on unmount", async () => {
@@ -177,6 +217,26 @@ it("distinguishes a dropped connection from no match and resumes on reconnect", 
   mockSocket.connected = true;
   await act(async () => mockSocket.serverEmit("connect"));
   expect(screen.getByText("Looking for someone to join you.")).toBeOnTheScreen();
+  expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(2);
+});
+
+it("does not restart a completed no-match search after an unrelated socket reconnect", async () => {
+  await renderSearch();
+  await act(async () => mockSocket.serverEmit("search_update", { matches: null }));
+  mockSocket.connected = false;
+  await act(async () => mockSocket.serverEmit("disconnect"));
+  mockSocket.connected = true;
+  await act(async () => mockSocket.serverEmit("connect"));
+  expect(screen.getByText("No match for this activity yet.")).toBeOnTheScreen();
+  expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(1);
+});
+
+it("ignores a second retry while the first retry is active", async () => {
+  await renderSearch();
+  await act(async () => mockSocket.serverEmit("search_update", { matches: null }));
+  const retry = screen.getByRole("button", { name: "Try again" });
+  await fireEvent.press(retry);
+  await fireEvent.press(retry);
   expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(2);
 });
 
