@@ -9,7 +9,7 @@ import {
   ScrollView,
   ActivityIndicator,
 } from "react-native";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigation } from "@react-navigation/native";
 import ActivityImage from "../components/ActivityImage";
 import { getCategoryTitle } from "../utils/explore";
@@ -28,6 +28,9 @@ const failureMessages = {
 
 export default function ExploreSearch({ route }) {
   const [socket, setSocket] = useState(null);
+  const socketRef = useRef(null);
+  const activeSearchRef = useRef(false);
+  const pendingSubmissionRef = useRef(true);
   const setMatchResult = useSetAtom(matchState);
   const userData = useAtomValue(userState);
   const [searchState, setSearchState] = useState("connecting");
@@ -35,36 +38,51 @@ export default function ExploreSearch({ route }) {
   const { platform, item, itemTitle } = route.params ?? {};
   const query = `${itemTitle || ""}`.trim();
   const failureMessage = failureMessages[searchState];
+  const userId = userData?._id;
+
+  const cancelSearch = useCallback(() => {
+    pendingSubmissionRef.current = false;
+    if (!activeSearchRef.current) return;
+    activeSearchRef.current = false;
+    if (socketRef.current?.connected && userId) {
+      socketRef.current.emit("cancel_search", { userId });
+    }
+  }, [userId]);
 
   useEffect(() => {
-    if (!userData?._id || !query) {
+    if (!userId || !query) {
       setSearchState("error");
       return;
     }
 
-    const newSocket = acquireAuthenticatedSocket(userData._id);
+    pendingSubmissionRef.current = true;
+    activeSearchRef.current = false;
+    const newSocket = acquireAuthenticatedSocket(userId);
+    socketRef.current = newSocket;
     setSocket(newSocket);
-    let submittedOnConnection = false;
     const submitSearch = () => {
+      pendingSubmissionRef.current = false;
+      activeSearchRef.current = true;
       setSearchState("searching");
       newSocket.emit("submit_keyword", {
-        userId: userData._id,
+        userId,
         query,
       });
     };
 
     const onConnect = () => {
-      console.log("Client Connected to WebSocket server");
-      if (!submittedOnConnection) {
-        submittedOnConnection = true;
-        submitSearch();
-      }
+      if (pendingSubmissionRef.current) submitSearch();
     };
     const onDisconnect = () => {
-      submittedOnConnection = false;
-      setSearchState("connection_error");
+      if (activeSearchRef.current || pendingSubmissionRef.current) {
+        activeSearchRef.current = false;
+        pendingSubmissionRef.current = true;
+        setSearchState("connection_error");
+      }
     };
     const onSearchUpdate = (data) => {
+      if (!activeSearchRef.current) return;
+      activeSearchRef.current = false;
       const match = data?.matches;
 
       if (match?.user?._id) {
@@ -75,10 +93,17 @@ export default function ExploreSearch({ route }) {
         setSearchState("no_match");
       }
     };
-    const onError = () => setSearchState("error");
+    const onError = () => {
+      if (!activeSearchRef.current) return;
+      cancelSearch();
+      setSearchState("error");
+    };
     const onConnectError = () => {
-      submittedOnConnection = false;
-      setSearchState("connection_error");
+      if (activeSearchRef.current || pendingSubmissionRef.current) {
+        activeSearchRef.current = false;
+        pendingSubmissionRef.current = true;
+        setSearchState("connection_error");
+      }
     };
     newSocket.on("connect", onConnect);
     newSocket.on("disconnect", onDisconnect);
@@ -89,35 +114,39 @@ export default function ExploreSearch({ route }) {
     if (newSocket.connected) onConnect();
 
     return () => {
+      cancelSearch();
       newSocket.off("connect", onConnect);
       newSocket.off("disconnect", onDisconnect);
       newSocket.off("search_update", onSearchUpdate);
       newSocket.off("error", onError);
       newSocket.off("connect_error", onConnectError);
-      releaseAuthenticatedSocket(userData._id, newSocket);
+      releaseAuthenticatedSocket(userId, newSocket);
+      if (socketRef.current === newSocket) socketRef.current = null;
     };
-  }, [navigation, query, setMatchResult, userData?._id]);
+  }, [cancelSearch, navigation, query, setMatchResult, userId]);
 
   const handleCancelSearch = () => {
-    if (socket?.connected && userData?._id) {
-      socket.emit("cancel_search", { userId: userData._id });
-    }
+    cancelSearch();
     navigation.goBack();
   };
   const tryAgain = () => {
-    if (!socket || !userData?._id || !query) {
+    if (!socket || !userId || !query) {
       setSearchState("error");
       return;
     }
+    if (activeSearchRef.current) return;
     if (!socket.connected) {
+      pendingSubmissionRef.current = true;
       setSearchState("connecting");
       socket.connect();
       return;
     }
 
+    pendingSubmissionRef.current = false;
+    activeSearchRef.current = true;
     setSearchState("searching");
     socket.emit("submit_keyword", {
-      userId: userData._id,
+      userId,
       query,
     });
   };
