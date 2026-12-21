@@ -31,3 +31,21 @@ it("announces the saved time and selected time choices", async () => {
   expect(screen.getByLabelText("30 minutes").props.accessibilityState).toEqual({ selected: true });
   expect(screen.getByLabelText("PM").props.accessibilityState).toEqual({ selected: true });
 });
+
+it("keeps a disabled picker closed and opens it after re-enabling", async () => {
+  const onChange = jest.fn();
+  const view = await render(<SearchSchedulePicker mode="date" value={null} onChange={onChange} disabled />);
+
+  expect(screen.getByLabelText("Choose a date").props.accessibilityState).toEqual({ disabled: true });
+  await fireEvent.press(screen.getByLabelText("Choose a date"));
+  expect(screen.queryByText("Select a date")).toBeNull();
+  expect(onChange).not.toHaveBeenCalled();
+
+  await view.rerender(<SearchSchedulePicker mode="date" value={null} onChange={onChange} />);
+  await fireEvent.press(screen.getByLabelText("Choose a date"));
+  expect(screen.getByText("Select a date")).toBeOnTheScreen();
+
+  await view.rerender(<SearchSchedulePicker mode="date" value={null} onChange={onChange} disabled />);
+  expect(screen.queryByText("Select a date")).toBeNull();
+  expect(onChange).not.toHaveBeenCalled();
+});

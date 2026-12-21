@@ -38,7 +38,7 @@ export const formatSearchTime = (value) => {
   return `${hour % 12 || 12}:${pad(minute)} ${hour < 12 ? "AM" : "PM"}`;
 };
 
-export default function SearchSchedulePicker({ mode, value, onChange }) {
+export default function SearchSchedulePicker({ mode, value, onChange, disabled = false }) {
   const isDate = mode === "date";
   const [visible, setVisible] = useState(false);
   // Keep edits here until Apply; closing the sheet leaves the saved value alone.
@@ -49,7 +49,12 @@ export default function SearchSchedulePicker({ mode, value, onChange }) {
     setDraft(value);
   }, [value]);
 
+  useEffect(() => {
+    if (disabled) setVisible(false);
+  }, [disabled]);
+
   const open = () => {
+    if (disabled) return;
     Keyboard.dismiss();
     const now = new Date();
     const initialValue = value || (isDate ? formatDateValue(now) : `${pad(now.getHours())}:${pad(Math.floor(now.getMinutes() / 5) * 5)}`);
@@ -86,8 +91,10 @@ export default function SearchSchedulePicker({ mode, value, onChange }) {
         accessibilityRole="button"
         accessibilityLabel={isDate ? "Choose a date" : "Choose a time"}
         accessibilityValue={{ text: isDate ? formatSearchDate(value) : formatSearchTime(value) }}
+        accessibilityState={{ disabled }}
         onPress={open}
-        style={[styles.field, value && styles.selectedField]}
+        disabled={disabled}
+        style={[styles.field, value && styles.selectedField, disabled && styles.disabledField]}
       >
         <View style={styles.iconWrap}>
           <Icon name={isDate ? "calendar" : "clock"} size={19} color={GREEN} />
@@ -186,10 +193,10 @@ export default function SearchSchedulePicker({ mode, value, onChange }) {
             )}
 
             <View style={styles.sheetActions}>
-              <Pressable onPress={() => { onChange(null); setVisible(false); }} accessibilityRole="button" style={styles.clearButton}>
+              <Pressable onPress={() => { if (!disabled) onChange(null); setVisible(false); }} accessibilityRole="button" style={styles.clearButton}>
                 <Text style={styles.clearText}>Clear</Text>
               </Pressable>
-              <Pressable onPress={() => { onChange(draft); setVisible(false); }} accessibilityRole="button" style={styles.applyButton}>
+              <Pressable onPress={() => { if (!disabled) onChange(draft); setVisible(false); }} accessibilityRole="button" style={styles.applyButton}>
                 <Text style={styles.applyText}>Apply {isDate ? "date" : "time"}</Text>
               </Pressable>
             </View>
@@ -203,6 +210,7 @@ export default function SearchSchedulePicker({ mode, value, onChange }) {
 const styles = StyleSheet.create({
   field: { flex: 1, minHeight: 78, backgroundColor: colors.surface_soft, borderColor: colors.border_green, borderWidth: 1, borderRadius: 15, padding: 10 },
   selectedField: { backgroundColor: colors.surface_green_selected, borderColor: colors.border_green_selected },
+  disabledField: { opacity: 0.55 },
   iconWrap: { width: 25, height: 25, borderRadius: 8, backgroundColor: colors.surface_green, alignItems: "center", justifyContent: "center", marginBottom: 4 },
   fieldLabel: { fontSize: 9, fontWeight: "700", letterSpacing: 1.1, color: MUTED, marginBottom: 3 },
   fieldValue: { fontSize: 12, fontWeight: "600", color: colors.text_field, paddingRight: 10 },

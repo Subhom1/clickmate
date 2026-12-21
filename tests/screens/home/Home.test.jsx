@@ -84,6 +84,46 @@ describe("Home search", () => {
     expect(screen.getByText("Search")).toBeOnTheScreen();
   });
 
+  it("keeps submitted inputs fixed until cancellation, then allows edits again", async () => {
+    await renderHome();
+    const note = screen.getByLabelText("Search notes");
+    await fireEvent.changeText(note, "coffee meetup");
+    await fireEvent.press(screen.getByText("Search"));
+
+    expect(note.props.editable).toBe(false);
+    expect(note.props.accessibilityState).toEqual({ disabled: true });
+    expect(screen.getByLabelText("Choose a date").props.accessibilityState).toEqual({ disabled: true });
+    expect(screen.getByLabelText("Choose a time").props.accessibilityState).toEqual({ disabled: true });
+    expect(screen.getByText("# city tour").parent.props.accessibilityState).toEqual({ disabled: true });
+    await fireEvent.changeText(note, "different note");
+    await fireEvent.press(screen.getByText("# city tour"));
+    await fireEvent.press(screen.getByLabelText("Choose a date"));
+    expect(screen.queryByText("Select a date")).toBeNull();
+    expect(note.props.value).toBe("coffee meetup");
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(1);
+
+    await fireEvent.press(screen.getByText("Cancel"));
+    expect(screen.getByLabelText("Search notes").props.editable).toBe(true);
+    await fireEvent.press(screen.getByText("# city tour"));
+    expect(screen.getByLabelText("Search notes").props.value).toBe("city tour");
+    await fireEvent.press(screen.getByLabelText("Choose a date"));
+    expect(screen.getByText("Select a date")).toBeOnTheScreen();
+  });
+
+  it("re-enables the inputs after an empty result or server error", async () => {
+    await renderHome();
+    await fireEvent.changeText(screen.getByLabelText("Search notes"), "coffee");
+    await fireEvent.press(screen.getByText("Search"));
+    await act(async () => mockSocket.serverEmit("search_update", { matches: null }));
+    expect(screen.getByLabelText("Search notes").props.editable).toBe(true);
+    expect(screen.getByLabelText("Choose a time").props.accessibilityState).toEqual({ disabled: false });
+
+    await fireEvent.press(screen.getByText("Search"));
+    await act(async () => mockSocket.serverEmit("error", { message: "try later" }));
+    expect(screen.getByLabelText("Search notes").props.editable).toBe(true);
+    expect(screen.getByLabelText("Choose a date").props.accessibilityState).toEqual({ disabled: false });
+  });
+
   it("submits from a focused input and dismisses the keyboard", async () => {
     const dismiss = jest.spyOn(Keyboard, "dismiss").mockImplementation(() => {});
     await renderHome();

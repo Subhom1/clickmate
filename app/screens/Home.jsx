@@ -89,6 +89,7 @@ export default function Home({ route }) {
   }, [userData?._id]);
 
   const handleSearch = () => {
+    if (searchActiveRef.current) return;
     const query = searchText.trim();
 
     if (query === "") {
@@ -125,6 +126,15 @@ export default function Home({ route }) {
     }
     setSearchLoading(false);
   };
+  const updateSearchText = (value) => {
+    if (!searchActiveRef.current) setSearchText(value);
+  };
+  const updateSearchDate = (value) => {
+    if (!searchActiveRef.current) setSearchDate(value);
+  };
+  const updateSearchTime = (value) => {
+    if (!searchActiveRef.current) setSearchTime(value);
+  };
   const tags = ["friendship", "city tour", "date"];
   return (
     <SafeAreaView className="flex-1 bg-white">
@@ -157,7 +167,9 @@ export default function Home({ route }) {
                   placeholder="Type your current mood"
                   placeholderTextColor={colors.text_subtle}
                   style={styles.notesInput}
-                  onChangeText={setSearchText}
+                  onChangeText={updateSearchText}
+                  editable={!searchLoading}
+                  accessibilityState={{ disabled: searchLoading }}
                   autoCapitalize="sentences"
                   value={searchText}
                   multiline
@@ -175,7 +187,7 @@ export default function Home({ route }) {
               </View>
               <View style={styles.tags}>
                 {tags.map((item, index) => (
-                  <Pressable onPress={() => setSearchText(item)} key={index} style={styles.tag}>
+                  <Pressable onPress={() => updateSearchText(item)} disabled={searchLoading} accessibilityRole="button" accessibilityState={{ disabled: searchLoading }} key={index} style={[styles.tag, searchLoading && styles.disabledInput]}>
                     <Text style={styles.tagText}># {item}</Text>
                   </Pressable>
                 ))}
@@ -188,8 +200,8 @@ export default function Home({ route }) {
                 <Text style={styles.optional}>OPTIONAL</Text>
               </View>
               <View style={styles.pickerRow}>
-                <SearchSchedulePicker mode="date" value={searchDate} onChange={setSearchDate} />
-                <SearchSchedulePicker mode="time" value={searchTime} onChange={setSearchTime} />
+                <SearchSchedulePicker mode="date" value={searchDate} onChange={updateSearchDate} disabled={searchLoading} />
+                <SearchSchedulePicker mode="time" value={searchTime} onChange={updateSearchTime} disabled={searchLoading} />
               </View>
             </View>
 
@@ -241,6 +253,7 @@ const styles = StyleSheet.create({
   suggestionHeader: { marginBottom: 8 },
   tags: { flexDirection: "row", flexWrap: "nowrap", gap: 6 },
   tag: { backgroundColor: colors.surface_blue, borderRadius: 10, paddingHorizontal: 9, paddingVertical: 7 },
+  disabledInput: { opacity: 0.55 },
   tagText: { color: colors.secondary_blue_deep, fontSize: 11, fontWeight: "600" },
   scheduleHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 9 },
   optional: { fontSize: 9, fontWeight: "700", color: colors.text_muted },
