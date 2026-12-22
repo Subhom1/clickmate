@@ -15,6 +15,7 @@ import { StatusBar } from "expo-status-bar";
 import KeyboardDismissScrollView from "../components/KeyboardDismissScrollView";
 import Icon2 from "@expo/vector-icons/Feather";
 import { acquireAuthenticatedSocket, releaseAuthenticatedSocket } from "../network/socket";
+import { claimSearch, getSearchOwner, releaseSearch, useSearchOwner } from "../network/searchOwner";
 import { userState } from "../state/atoms/UserState";
 import { useAtomValue, useSetAtom } from "jotai";
 import { matchState } from "../state/atoms/MatchState";
@@ -34,6 +35,9 @@ export default function Home({ route }) {
   const noResultTimerRef = useRef(null);
   // Ignore shared socket results when Home has no active search.
   const searchActiveRef = useRef(false);
+  const searchOwnerRef = useRef({});
+  const currentSearchOwner = useSearchOwner(userData?._id);
+  const searchBlocked = currentSearchOwner !== null && currentSearchOwner !== searchOwnerRef.current;
   const setMatchResult = useSetAtom(matchState);
   const navigation = useNavigation();
   const { platform } = route.params;
@@ -47,8 +51,9 @@ export default function Home({ route }) {
       console.log("Client Connected to WebSocket server");
     };
     const onSearchUpdate = (data) => {
-      if (!searchActiveRef.current) return;
+      if (!searchActiveRef.current || getSearchOwner(userData._id) !== searchOwnerRef.current) return;
       searchActiveRef.current = false;
+      releaseSearch(userData._id, searchOwnerRef.current);
       const match = data?.matches;
 
       setSearchLoading(false);
@@ -69,21 +74,38 @@ export default function Home({ route }) {
     const onError = (error) => {
       if (!searchActiveRef.current) return;
       searchActiveRef.current = false;
+      releaseSearch(userData._id, searchOwnerRef.current);
       console.error("Error from server:", error.message);
       Alert.alert("Error", error.message || "Something went wrong");
       setSearchLoading(false);
     };
+    const onDisconnect = () => {
+      if (!searchActiveRef.current) return;
+      searchActiveRef.current = false;
+      releaseSearch(userData._id, searchOwnerRef.current);
+      setSearchLoading(false);
+      Alert.alert("Connection lost", "Please try searching again");
+    };
     newSocket.on("connect", onConnect);
     newSocket.on("search_update", onSearchUpdate);
     newSocket.on("error", onError);
+    newSocket.on("disconnect", onDisconnect);
+    newSocket.on("connect_error", onDisconnect);
 
     return () => {
+      if (searchActiveRef.current && newSocket.connected) {
+        newSocket.emit("cancel_search", { userId: userData._id });
+      }
+      searchActiveRef.current = false;
+      releaseSearch(userData._id, searchOwnerRef.current);
       if (noResultTimerRef.current) {
         clearTimeout(noResultTimerRef.current);
       }
       newSocket.off("connect", onConnect);
       newSocket.off("search_update", onSearchUpdate);
       newSocket.off("error", onError);
+      newSocket.off("disconnect", onDisconnect);
+      newSocket.off("connect_error", onDisconnect);
       releaseAuthenticatedSocket(userData._id, newSocket);
     };
   }, [userData?._id]);
@@ -104,6 +126,7 @@ export default function Home({ route }) {
       Alert.alert("Connection unavailable", "Please try again in a moment");
       return;
     }
+    if (!claimSearch(userData._id, searchOwnerRef.current)) return;
     Keyboard.dismiss();
     searchActiveRef.current = true;
     setSearchLoading(true);
@@ -120,10 +143,12 @@ export default function Home({ route }) {
   };
 
   const handleCancelSearch = () => {
+    const wasActive = searchActiveRef.current;
     searchActiveRef.current = false;
-    if (socket?.connected && userData?._id) {
+    if (wasActive && socket?.connected && userData?._id) {
       socket.emit("cancel_search", { userId: userData._id });
     }
+    releaseSearch(userData?._id, searchOwnerRef.current);
     setSearchLoading(false);
   };
   const updateSearchText = (value) => {
@@ -209,13 +234,16 @@ export default function Home({ route }) {
               {noResult && <Text style={styles.noResult}>No Users found. Try to be more specific about your search.</Text>}
               <View style={styles.actions}>
               <TouchableOpacity
-                style={[styles.searchButton, searchLoading && styles.disabledButton]}
+                style={[styles.searchButton, (searchLoading || searchBlocked) && styles.disabledButton]}
                 onPress={handleSearch}
-                disabled={searchLoading}
+                disabled={searchLoading || searchBlocked}
                 accessibilityRole="button"
+                accessibilityState={{ disabled: searchLoading || searchBlocked }}
               >
                 {searchLoading ? (
                   <Text style={styles.searchButtonText}>Searching . . .</Text>
+                ) : searchBlocked ? (
+                  <Text style={styles.searchButtonText}>Search in progress</Text>
                 ) : (
                   <><Text style={styles.searchButtonText}>Search</Text><Icon2 name="arrow-right" size={18} color={colors.surface} /></>
                 )}

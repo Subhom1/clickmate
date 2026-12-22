@@ -18,18 +18,21 @@ import { userState } from "../state/atoms/UserState";
 import { matchState } from "../state/atoms/MatchState";
 import { useAtomValue, useSetAtom } from "jotai";
 import { acquireAuthenticatedSocket, releaseAuthenticatedSocket } from "../network/socket";
+import { claimSearch, getSearchOwner, releaseSearch } from "../network/searchOwner";
 import colors from "../theme/colors";
 
 const failureMessages = {
   no_match: ["No match for this activity yet.", "Try again or choose another activity."],
   connection_error: ["Can't connect to search.", "Check your connection, then try again."],
   error: ["Search couldn't be completed.", "Please try again."],
+  busy: ["Another search is in progress.", "Finish or cancel it before choosing this activity."],
 };
 
 export default function ExploreSearch({ route }) {
   const [socket, setSocket] = useState(null);
   const socketRef = useRef(null);
   const activeSearchRef = useRef(false);
+  const searchOwnerRef = useRef({});
   const pendingSubmissionRef = useRef(true);
   const setMatchResult = useSetAtom(matchState);
   const userData = useAtomValue(userState);
@@ -42,16 +45,23 @@ export default function ExploreSearch({ route }) {
 
   const cancelSearch = useCallback(() => {
     pendingSubmissionRef.current = false;
-    if (!activeSearchRef.current) return;
+    const wasActive = activeSearchRef.current;
     activeSearchRef.current = false;
-    if (socketRef.current?.connected && userId) {
+    if (wasActive && socketRef.current?.connected && userId) {
       socketRef.current.emit("cancel_search", { userId });
     }
+    releaseSearch(userId, searchOwnerRef.current);
   }, [userId]);
 
   useEffect(() => {
     if (!userId || !query) {
       setSearchState("error");
+      return;
+    }
+
+    if (!claimSearch(userId, searchOwnerRef.current)) {
+      pendingSubmissionRef.current = false;
+      setSearchState("busy");
       return;
     }
 
@@ -61,6 +71,11 @@ export default function ExploreSearch({ route }) {
     socketRef.current = newSocket;
     setSocket(newSocket);
     const submitSearch = () => {
+      if (getSearchOwner(userId) !== searchOwnerRef.current) {
+        pendingSubmissionRef.current = false;
+        setSearchState("busy");
+        return;
+      }
       pendingSubmissionRef.current = false;
       activeSearchRef.current = true;
       setSearchState("searching");
@@ -76,13 +91,15 @@ export default function ExploreSearch({ route }) {
     const onDisconnect = () => {
       if (activeSearchRef.current || pendingSubmissionRef.current) {
         activeSearchRef.current = false;
-        pendingSubmissionRef.current = true;
+        pendingSubmissionRef.current = false;
+        releaseSearch(userId, searchOwnerRef.current);
         setSearchState("connection_error");
       }
     };
     const onSearchUpdate = (data) => {
-      if (!activeSearchRef.current) return;
+      if (!activeSearchRef.current || getSearchOwner(userId) !== searchOwnerRef.current) return;
       activeSearchRef.current = false;
+      releaseSearch(userId, searchOwnerRef.current);
       const match = data?.matches;
 
       if (match?.user?._id) {
@@ -101,7 +118,8 @@ export default function ExploreSearch({ route }) {
     const onConnectError = () => {
       if (activeSearchRef.current || pendingSubmissionRef.current) {
         activeSearchRef.current = false;
-        pendingSubmissionRef.current = true;
+        pendingSubmissionRef.current = false;
+        releaseSearch(userId, searchOwnerRef.current);
         setSearchState("connection_error");
       }
     };
@@ -135,6 +153,10 @@ export default function ExploreSearch({ route }) {
       return;
     }
     if (activeSearchRef.current) return;
+    if (!claimSearch(userId, searchOwnerRef.current)) {
+      setSearchState("busy");
+      return;
+    }
     if (!socket.connected) {
       pendingSubmissionRef.current = true;
       setSearchState("connecting");
@@ -195,15 +217,15 @@ export default function ExploreSearch({ route }) {
           )}
         </View>
         {failureMessage ? (
-          <TouchableOpacity accessibilityRole="button" style={styles.primaryAction} onPress={tryAgain}>
-            <Text style={styles.primaryActionText}>Try again</Text>
+          <TouchableOpacity accessibilityRole="button" style={styles.primaryAction} onPress={searchState === "busy" ? handleCancelSearch : tryAgain}>
+            <Text style={styles.primaryActionText}>{searchState === "busy" ? "Back to Explore" : "Try again"}</Text>
           </TouchableOpacity>
         ) : (
           <TouchableOpacity accessibilityRole="button" style={styles.secondaryAction} onPress={handleCancelSearch}>
             <Text style={styles.secondaryActionText}>Cancel</Text>
           </TouchableOpacity>
         )}
-        {failureMessage ? (
+        {failureMessage && searchState !== "busy" ? (
           <TouchableOpacity accessibilityRole="button" style={styles.backAction} onPress={handleCancelSearch}>
             <Text style={styles.secondaryActionText}>Choose another activity</Text>
           </TouchableOpacity>
