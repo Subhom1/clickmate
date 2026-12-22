@@ -7,6 +7,7 @@ import ExploreSearch from "../../../app/screens/ExploreSearch";
 import { userState } from "../../../app/state/atoms/UserState";
 import { matchState } from "../../../app/state/atoms/MatchState";
 import { createSocketMock } from "../../mocks/socket";
+import { claimSearch, getSearchOwner, releaseSearch } from "../../../app/network/searchOwner";
 
 const mockNavigation = { navigate: jest.fn(), goBack: jest.fn() };
 let mockSocket;
@@ -55,6 +56,21 @@ const renderSearch = async ({ user = { _id: "me-1" }, searchRoute = route } = {}
 afterEach(() => jest.restoreAllMocks());
 
 describe("ExploreSearch", () => {
+  it("refuses a second search when Home owns the request", async () => {
+    const home = {};
+    claimSearch("me-1", home);
+    try {
+      await renderSearch();
+      expect(screen.getByText("Another search is in progress.")).toBeOnTheScreen();
+      expect(mockSocket.emit).not.toHaveBeenCalled();
+      expect(getSearchOwner("me-1")).toBe(home);
+      await fireEvent.press(screen.getByText("Back to Explore"));
+      expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+    } finally {
+      releaseSearch("me-1", home);
+    }
+  });
+
   it("shows a readable heading for a newly supplied category", async () => {
     await renderSearch({ searchRoute: { ...route, params: { ...route.params, itemTitle: "live_music" } } });
 
@@ -144,6 +160,7 @@ describe("ExploreSearch", () => {
   it("cancels the active search when the user session is cleared", async () => {
     const { store } = await renderSearch();
     await act(async () => store.set(userState, null));
+    expect(getSearchOwner("me-1")).toBeNull();
     expect(mockSocket.emit.mock.calls.filter(([event]) => event === "cancel_search")).toEqual([
       ["cancel_search", { userId: "me-1" }],
     ]);
@@ -164,6 +181,7 @@ describe("ExploreSearch", () => {
   it("does not cancel a completed no-match search on exit", async () => {
     const view = await renderSearch();
     await act(async () => mockSocket.serverEmit("search_update", { matches: null }));
+    expect(getSearchOwner("me-1")).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "Choose another activity" }));
     await act(async () => view.unmount());
     expect(mockSocket.emit.mock.calls.filter(([event]) => event === "cancel_search")).toHaveLength(0);
@@ -207,15 +225,20 @@ it("shows connection recovery when retrying a disconnected socket", async () => 
   expect(screen.getByText("Connecting to search…")).toBeOnTheScreen();
 });
 
-it("distinguishes a dropped connection from no match and resumes on reconnect", async () => {
+it("releases a dropped search and retries only after the user asks", async () => {
   await renderSearch();
+  expect(getSearchOwner("me-1")).not.toBeNull();
   mockSocket.connected = false;
   await act(async () => mockSocket.serverEmit("disconnect"));
+  expect(getSearchOwner("me-1")).toBeNull();
   expect(screen.getByText("Can't connect to search.")).toBeOnTheScreen();
   expect(screen.getByText("Check your connection, then try again.")).toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "Try again" })).toBeOnTheScreen();
   mockSocket.connected = true;
   await act(async () => mockSocket.serverEmit("connect"));
+  expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(1);
+  await fireEvent.press(screen.getByText("Try again"));
+  expect(getSearchOwner("me-1")).not.toBeNull();
   expect(screen.getByText("Looking for someone to join you.")).toBeOnTheScreen();
   expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(2);
 });

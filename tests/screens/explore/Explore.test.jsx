@@ -1,9 +1,11 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { Provider, createStore } from "jotai";
 import axios from "axios";
 import Explore from "../../../app/screens/Explore";
 import { exploreState } from "../../../app/state/atoms/ExploreState";
+import { userState } from "../../../app/state/atoms/UserState";
+import { claimSearch, releaseSearch } from "../../../app/network/searchOwner";
 
 const mockNavigate = jest.fn();
 jest.mock("@react-navigation/native", () => ({
@@ -14,9 +16,9 @@ jest.mock("../../../constant", () => ({ API_BASE_URL: "https://api.clickmate.tes
 jest.mock("../../../app/components/CarouselComp", () => {
   const React = require("react");
   const { Pressable, Text } = require("react-native");
-  return function MockCarousel({ dataArr, onPress, itemMain }) {
+  return function MockCarousel({ dataArr, onPress, itemMain, disabled }) {
     return dataArr?.map((item) => (
-      <Pressable key={item.text} onPress={() => onPress(item, itemMain)}>
+      <Pressable key={item.text} onPress={() => onPress(item, itemMain)} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled }}>
         <Text>{item.text}</Text>
       </Pressable>
     ));
@@ -29,6 +31,7 @@ beforeEach(() => {
 
 const renderExplore = async (initialData = null, platform = "ios") => {
   const store = createStore();
+  store.set(userState, { _id: "me-1" });
   if (initialData) store.set(exploreState, initialData);
   const view = await render(
     <Provider store={store}>
@@ -72,6 +75,27 @@ describe("Explore", () => {
       itemTitle: "hikes",
       platform: "ios",
     });
+  });
+
+  it("disables activity selection while Home owns the search", async () => {
+    const home = {};
+    claimSearch("me-1", home);
+    try {
+      axios.get.mockResolvedValue({ data: [{ category: "hikes", list: [{ text: "Coastal walk" }] }] });
+      await renderExplore();
+      const card = await screen.findByRole("button", { name: "Coastal walk" });
+      expect(card.props.accessibilityState).toEqual({ disabled: true });
+      expect(screen.getByText("Finish or cancel your current search to choose an activity.")).toBeOnTheScreen();
+      await fireEvent.press(card);
+      expect(mockNavigate).not.toHaveBeenCalled();
+
+      await act(async () => releaseSearch("me-1", home));
+      expect(screen.getByRole("button", { name: "Coastal walk" }).props.accessibilityState).toEqual({ disabled: false });
+      await fireEvent.press(screen.getByRole("button", { name: "Coastal walk" }));
+      expect(mockNavigate).toHaveBeenCalledWith("ExploreSearch", expect.any(Object));
+    } finally {
+      releaseSearch("me-1", home);
+    }
   });
 
   it("labels new categories and counts only their visible activities", async () => {

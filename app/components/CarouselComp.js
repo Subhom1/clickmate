@@ -10,7 +10,7 @@ import ActivityImage from "./ActivityImage";
 
 const CARD_GAP = 12;
 
-const CarouselComp = ({ dataArr, onPress, itemMain }) => {
+const CarouselComp = ({ dataArr, onPress, itemMain, disabled = false }) => {
   const { width: windowWidth } = useWindowDimensions();
   const [layout, setLayout] = useState({ windowWidth: null, width: null });
   // Explore has 22 px page gutters until the carousel reports its actual width.
@@ -46,7 +46,10 @@ const CarouselComp = ({ dataArr, onPress, itemMain }) => {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={item.text}
-            style={[styles.carouselItemContainer, { width: cardWidth, height: cardHeight, marginRight: CARD_GAP }]}
+            accessibilityState={{ disabled }}
+            disabled={disabled}
+            accessibilityHint={disabled ? "Finish or cancel your current search first" : undefined}
+            style={[styles.carouselItemContainer, { width: cardWidth, height: cardHeight, marginRight: CARD_GAP }, disabled && styles.disabledCard]}
             onPress={() => onPress(item, itemMain)}
           >
             <ActivityImage item={item} testID="activity-image" />
@@ -58,6 +61,7 @@ const CarouselComp = ({ dataArr, onPress, itemMain }) => {
 };
 const styles = StyleSheet.create({
   viewport: { width: "100%" },
+  disabledCard: { opacity: 0.6 },
   carouselItemContainer: {
     backgroundColor: "white",
     justifyContent: "center",

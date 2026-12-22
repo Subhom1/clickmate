@@ -9,7 +9,7 @@ import {
   StyleSheet,
 } from "react-native";
 import React, { useState, useEffect } from "react";
-import { useAtom, useSetAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { exploreState } from "../state/atoms/ExploreState";
 import axios from "axios";
 import { API_BASE_URL } from "../../constant";
@@ -17,6 +17,8 @@ import { getCategoryTitle } from "../utils/explore";
 import CarouselComp from "../components/CarouselComp";
 import { useNavigation } from "@react-navigation/native";
 import colors from "../theme/colors";
+import { getSearchOwner, useSearchOwner } from "../network/searchOwner";
+import { userState } from "../state/atoms/UserState";
 
 export default function Explore({ route }) {
   const [explores] = useAtom(exploreState);
@@ -24,6 +26,8 @@ export default function Explore({ route }) {
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const navigation = useNavigation();
+  const userId = useAtomValue(userState)?._id;
+  const searchInProgress = useSearchOwner(userId) !== null;
 
   const getExplores = async () => {
     setIsLoading(true);
@@ -54,6 +58,7 @@ export default function Explore({ route }) {
     (category) => Array.isArray(category?.list) && category.list.length > 0
   ) ?? [];
   const onPressTiles = (item, itemMain) => {
+    if (getSearchOwner(userId)) return;
     navigation.navigate("ExploreSearch", {
       item,
       itemTitle: itemMain.category,
@@ -74,6 +79,7 @@ export default function Explore({ route }) {
         dataArr={item?.list}
         onPress={onPressTiles}
         itemMain={item}
+        disabled={searchInProgress}
       />
     </View>
   );
@@ -84,6 +90,7 @@ export default function Explore({ route }) {
         <View style={styles.header}>
           <Text accessibilityRole="header" style={styles.heading}>Explore</Text>
           <Text style={styles.description}>Find things to do together.</Text>
+          {searchInProgress && <Text accessibilityLiveRegion="polite" style={styles.searchNotice}>Finish or cancel your current search to choose an activity.</Text>}
         </View>
         {isLoading ? (
           <View className="flex-1 justify-center items-center">
@@ -139,6 +146,7 @@ const styles = StyleSheet.create({
   header: { marginBottom: 8 },
   heading: { fontSize: 28, fontWeight: "800", lineHeight: 34, color: colors.text_strong, letterSpacing: -0.8 },
   description: { color: colors.text_muted, fontSize: 13, marginTop: 3 },
+  searchNotice: { color: colors.text_muted, fontSize: 13, marginTop: 8 },
   sectionHeader: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 20, marginBottom: 12 },
   categoryTitle: { flexShrink: 1, fontSize: 18, fontWeight: "700", color: colors.text_strong },
   categoryCount: { fontSize: 12, fontWeight: "600", color: colors.secondary_green_deep, backgroundColor: colors.surface_green, borderRadius: 12, paddingHorizontal: 9, paddingVertical: 5, overflow: "hidden" },

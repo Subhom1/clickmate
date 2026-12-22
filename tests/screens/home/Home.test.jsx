@@ -6,6 +6,7 @@ import Home from "../../../app/screens/Home";
 import { userState } from "../../../app/state/atoms/UserState";
 import { matchState } from "../../../app/state/atoms/MatchState";
 import { createSocketMock } from "../../mocks/socket";
+import { claimSearch, getSearchOwner, releaseSearch } from "../../../app/network/searchOwner";
 
 const mockNavigation = { navigate: jest.fn() };
 let mockSocket;
@@ -84,6 +85,47 @@ describe("Home search", () => {
     expect(screen.getByText("Search")).toBeOnTheScreen();
   });
 
+  it("blocks Home submission while another screen owns search, then allows it", async () => {
+    const explore = {};
+    claimSearch("me-1", explore);
+    try {
+      await renderHome();
+      await fireEvent.changeText(screen.getByLabelText("Search notes"), "coffee");
+      expect(screen.getByRole("button", { name: "Search in progress" }).props.accessibilityState).toEqual({ disabled: true });
+      await fireEvent.press(screen.getByText("Search in progress"));
+      expect(mockSocket.emit).not.toHaveBeenCalled();
+
+      await act(async () => releaseSearch("me-1", explore));
+      await fireEvent.press(screen.getByText("Search"));
+      expect(mockSocket.emit).toHaveBeenCalledWith("submit_keyword", { userId: "me-1", query: "coffee" });
+    } finally {
+      releaseSearch("me-1", explore);
+    }
+  });
+
+  it("releases a pending Home search when its connection drops", async () => {
+    await renderHome();
+    await fireEvent.changeText(screen.getByLabelText("Search notes"), "coffee");
+    await fireEvent.press(screen.getByText("Search"));
+    expect(getSearchOwner("me-1")).not.toBeNull();
+
+    mockSocket.connected = false;
+    await act(async () => mockSocket.serverEmit("disconnect"));
+    expect(getSearchOwner("me-1")).toBeNull();
+    expect(screen.getByText("Search")).toBeOnTheScreen();
+    expect(Alert.alert).toHaveBeenCalledWith("Connection lost", "Please try searching again");
+  });
+
+  it("cancels and releases a pending search when the user signs out", async () => {
+    const { store } = await renderHome();
+    await fireEvent.changeText(screen.getByLabelText("Search notes"), "coffee");
+    await fireEvent.press(screen.getByText("Search"));
+
+    await act(async () => store.set(userState, null));
+    expect(mockSocket.emit).toHaveBeenCalledWith("cancel_search", { userId: "me-1" });
+    expect(getSearchOwner("me-1")).toBeNull();
+  });
+
   it("keeps submitted inputs fixed until cancellation, then allows edits again", async () => {
     await renderHome();
     const note = screen.getByLabelText("Search notes");
@@ -115,11 +157,13 @@ describe("Home search", () => {
     await fireEvent.changeText(screen.getByLabelText("Search notes"), "coffee");
     await fireEvent.press(screen.getByText("Search"));
     await act(async () => mockSocket.serverEmit("search_update", { matches: null }));
+    expect(getSearchOwner("me-1")).toBeNull();
     expect(screen.getByLabelText("Search notes").props.editable).toBe(true);
     expect(screen.getByLabelText("Choose a time").props.accessibilityState).toEqual({ disabled: false });
 
     await fireEvent.press(screen.getByText("Search"));
     await act(async () => mockSocket.serverEmit("error", { message: "try later" }));
+    expect(getSearchOwner("me-1")).toBeNull();
     expect(screen.getByLabelText("Search notes").props.editable).toBe(true);
     expect(screen.getByLabelText("Choose a date").props.accessibilityState).toEqual({ disabled: false });
   });
