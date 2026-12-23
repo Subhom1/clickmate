@@ -12,6 +12,7 @@ import {
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigation } from "@react-navigation/native";
 import ActivityImage from "../components/ActivityImage";
+import SearchSchedulePicker from "../components/SearchSchedulePicker";
 import { getCategoryTitle } from "../utils/explore";
 import Icon from "@expo/vector-icons/MaterialIcons";
 import { userState } from "../state/atoms/UserState";
@@ -28,20 +29,35 @@ const failureMessages = {
   busy: ["Another search is in progress.", "Finish or cancel it before choosing this activity."],
 };
 
+const searchPayload = (userId, query, date) => ({
+  userId,
+  query,
+  ...(date ? { date } : {}),
+});
+
 export default function ExploreSearch({ route }) {
   const [socket, setSocket] = useState(null);
   const socketRef = useRef(null);
   const activeSearchRef = useRef(false);
   const searchOwnerRef = useRef({});
-  const pendingSubmissionRef = useRef(true);
+  const pendingSubmissionRef = useRef(false);
+  const searchDateRef = useRef(null);
+  const [searchDate, setSearchDate] = useState(null);
   const setMatchResult = useSetAtom(matchState);
   const userData = useAtomValue(userState);
-  const [searchState, setSearchState] = useState("connecting");
+  const [searchState, setSearchState] = useState("ready");
   const navigation = useNavigation();
   const { platform, item, itemTitle } = route.params ?? {};
   const query = `${itemTitle || ""}`.trim();
   const failureMessage = failureMessages[searchState];
   const userId = userData?._id;
+  const searchPending = searchState === "connecting" || searchState === "searching";
+
+  const updateSearchDate = (value) => {
+    if (pendingSubmissionRef.current || activeSearchRef.current) return;
+    searchDateRef.current = value;
+    setSearchDate(value);
+  };
 
   const cancelSearch = useCallback(() => {
     pendingSubmissionRef.current = false;
@@ -59,13 +75,8 @@ export default function ExploreSearch({ route }) {
       return;
     }
 
-    if (!claimSearch(userId, searchOwnerRef.current)) {
-      pendingSubmissionRef.current = false;
-      setSearchState("busy");
-      return;
-    }
-
-    pendingSubmissionRef.current = true;
+    setSearchState("ready");
+    pendingSubmissionRef.current = false;
     activeSearchRef.current = false;
     const newSocket = acquireAuthenticatedSocket(userId);
     socketRef.current = newSocket;
@@ -79,10 +90,7 @@ export default function ExploreSearch({ route }) {
       pendingSubmissionRef.current = false;
       activeSearchRef.current = true;
       setSearchState("searching");
-      newSocket.emit("submit_keyword", {
-        userId,
-        query,
-      });
+      newSocket.emit("submit_keyword", searchPayload(userId, query, searchDateRef.current));
     };
 
     const onConnect = () => {
@@ -128,9 +136,6 @@ export default function ExploreSearch({ route }) {
     newSocket.on("search_update", onSearchUpdate);
     newSocket.on("error", onError);
     newSocket.on("connect_error", onConnectError);
-    // Another screen may have opened the connection already.
-    if (newSocket.connected) onConnect();
-
     return () => {
       cancelSearch();
       newSocket.off("connect", onConnect);
@@ -147,12 +152,12 @@ export default function ExploreSearch({ route }) {
     cancelSearch();
     navigation.goBack();
   };
-  const tryAgain = () => {
+  const startSearch = () => {
     if (!socket || !userId || !query) {
       setSearchState("error");
       return;
     }
-    if (activeSearchRef.current) return;
+    if (activeSearchRef.current || pendingSubmissionRef.current) return;
     if (!claimSearch(userId, searchOwnerRef.current)) {
       setSearchState("busy");
       return;
@@ -167,10 +172,7 @@ export default function ExploreSearch({ route }) {
     pendingSubmissionRef.current = false;
     activeSearchRef.current = true;
     setSearchState("searching");
-    socket.emit("submit_keyword", {
-      userId,
-      query,
-    });
+    socket.emit("submit_keyword", searchPayload(userId, query, searchDateRef.current));
   };
 
   return (
@@ -197,8 +199,20 @@ export default function ExploreSearch({ route }) {
           <ActivityImage item={item} testID="selected-activity-image" />
         </View>
 
+        <View style={styles.scheduleSection}>
+          <View style={styles.scheduleHeader}>
+            <Text style={styles.scheduleLabel}>WHEN ARE YOU FREE?</Text>
+            <Text style={styles.optional}>OPTIONAL</Text>
+          </View>
+          <View style={styles.datePicker}>
+            <SearchSchedulePicker mode="date" value={searchDate} onChange={updateSearchDate} disabled={searchPending} />
+          </View>
+        </View>
+
         <View accessibilityLiveRegion="polite" style={styles.status}>
-          {!failureMessage ? (
+          {searchState === "ready" ? (
+            <Text style={styles.statusText}>Choose a date or search anytime.</Text>
+          ) : !failureMessage ? (
             <>
               <ActivityIndicator size="small" color={colors.primary_green} />
               <Text style={styles.statusText}>
@@ -216,8 +230,12 @@ export default function ExploreSearch({ route }) {
             </View>
           )}
         </View>
-        {failureMessage ? (
-          <TouchableOpacity accessibilityRole="button" style={styles.primaryAction} onPress={searchState === "busy" ? handleCancelSearch : tryAgain}>
+        {searchState === "ready" ? (
+          <TouchableOpacity accessibilityRole="button" style={styles.primaryAction} onPress={startSearch}>
+            <Text style={styles.primaryActionText}>Find a match</Text>
+          </TouchableOpacity>
+        ) : failureMessage ? (
+          <TouchableOpacity accessibilityRole="button" style={styles.primaryAction} onPress={searchState === "busy" ? handleCancelSearch : startSearch}>
             <Text style={styles.primaryActionText}>{searchState === "busy" ? "Back to Explore" : "Try again"}</Text>
           </TouchableOpacity>
         ) : (
@@ -241,7 +259,7 @@ const styles = StyleSheet.create({
   backButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   heading: { flex: 1, fontSize: 24, lineHeight: 30, fontWeight: "800", color: colors.text_strong },
   description: { marginTop: 8, fontSize: 14, lineHeight: 20, color: colors.text_muted },
-  sectionLabel: { marginTop: 36, marginBottom: 12, fontSize: 12, letterSpacing: 1.5, fontWeight: "700", color: colors.text_muted },
+  sectionLabel: { marginTop: 24, marginBottom: 12, fontSize: 12, letterSpacing: 1.5, fontWeight: "700", color: colors.text_muted },
   carouselItemContainer: {
     backgroundColor: "white",
     width: "100%",
@@ -258,13 +276,18 @@ const styles = StyleSheet.create({
     shadowRadius: 3.84,
     elevation: 5, // Box shadow for Android
   },
-  status: { minHeight: 58, marginTop: 24, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
+  scheduleSection: { marginTop: 16 },
+  scheduleHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  scheduleLabel: { fontSize: 10, fontWeight: "800", letterSpacing: 1.2, color: colors.text_muted },
+  optional: { fontSize: 9, fontWeight: "700", color: colors.text_muted },
+  datePicker: { width: 190, marginTop: 10 },
+  status: { minHeight: 42, marginTop: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
   statusMessage: { alignItems: "center", gap: 6 },
   statusText: { fontSize: 14, fontWeight: "600", color: colors.text_muted, textAlign: "center" },
   errorText: { fontSize: 14, fontWeight: "600", color: colors.primary_red, textAlign: "center" },
-  primaryAction: { alignSelf: "center", width: 180, minHeight: 48, borderRadius: 24, backgroundColor: colors.secondary_green_deep, alignItems: "center", justifyContent: "center", marginTop: 16 },
+  primaryAction: { alignSelf: "center", width: 180, minHeight: 48, borderRadius: 24, backgroundColor: colors.secondary_green_deep, alignItems: "center", justifyContent: "center", marginTop: 8 },
   primaryActionText: { color: colors.surface, fontWeight: "700", fontSize: 14 },
-  secondaryAction: { alignSelf: "center", width: 180, minHeight: 48, borderRadius: 24, borderWidth: 1, borderColor: colors.border_green, alignItems: "center", justifyContent: "center", marginTop: 16 },
+  secondaryAction: { alignSelf: "center", width: 180, minHeight: 48, borderRadius: 24, borderWidth: 1, borderColor: colors.border_green, alignItems: "center", justifyContent: "center", marginTop: 8 },
   secondaryActionText: { color: colors.secondary_green_deep, fontWeight: "700", fontSize: 14 },
   backAction: { alignSelf: "center", minHeight: 48, paddingHorizontal: 16, alignItems: "center", justifyContent: "center", marginTop: 8 },
 });

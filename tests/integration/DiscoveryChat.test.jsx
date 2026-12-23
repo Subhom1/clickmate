@@ -25,6 +25,7 @@ jest.mock("@expo/vector-icons/MaterialIcons", () => {
   const { Text } = require("react-native");
   return ({ name }) => React.createElement(Text, null, name);
 });
+jest.mock("@expo/vector-icons/Feather", () => "Icon");
 
 const friend = { _id: "friend-1", fullname: "Alex Friend" };
 
@@ -63,8 +64,9 @@ async function startSearch() {
   const view = await renderWithProviders(<Flow />, { store });
   const searchSocket = mockSockets[0];
   expect(io).toHaveBeenCalledWith("https://api.clickmate.test", { reconnectionAttempts: 5, auth: expect.any(Function) });
-  // A real connect event submits the category; no client-side echo is simulated.
+  // The user confirms the optional schedule before submitting the category.
   jest.spyOn(console, "log").mockImplementation(() => {});
+  await fireEvent.press(screen.getByText("Find a match"));
   await act(async () => searchSocket.serverEmit("connect"));
   expect(searchSocket.emit).toHaveBeenCalledWith("submit_keyword", { userId: "me-1", query: "hikes" });
   return { ...view, store, searchSocket };
