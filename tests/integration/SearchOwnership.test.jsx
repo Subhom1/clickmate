@@ -66,6 +66,8 @@ it("keeps Home and Explore from submitting concurrent searches and releases on c
   expect(screen.getByRole("button", { name: "Coastal walk" }).props.accessibilityState).toEqual({ disabled: false });
   await fireEvent.press(screen.getByRole("button", { name: "Coastal walk" }));
   expect(screen.getByText("SELECTED ACTIVITY")).toBeOnTheScreen();
+  expect(screen.getByText("Find a match")).toBeOnTheScreen();
+  await fireEvent.press(screen.getByText("Find a match"));
   expect(screen.getByRole("button", { name: "Search in progress" })).toBeOnTheScreen();
   expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(2);
 

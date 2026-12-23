@@ -41,7 +41,7 @@ const route = {
   },
 };
 
-const renderSearch = async ({ user = { _id: "me-1" }, searchRoute = route } = {}) => {
+const renderSearch = async ({ user = { _id: "me-1" }, searchRoute = route, autoStart = true } = {}) => {
   const store = createStore();
   store.set(userState, user);
   const view = await render(
@@ -50,12 +50,73 @@ const renderSearch = async ({ user = { _id: "me-1" }, searchRoute = route } = {}
       <MatchProbe />
     </Provider>
   );
+  if (autoStart && user?._id && searchRoute?.params?.itemTitle) {
+    await fireEvent.press(screen.getByText("Find a match"));
+  }
   return { ...view, store };
 };
 
 afterEach(() => jest.restoreAllMocks());
 
 describe("ExploreSearch", () => {
+  it("waits for the user to confirm an optional date before its first search", async () => {
+    await renderSearch({ autoStart: false });
+    expect(screen.getByText("Choose a date or search anytime.")).toBeOnTheScreen();
+    expect(mockSocket.emit).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText("Choose a date"));
+    await fireEvent.press(screen.getByText("Apply date"));
+    const now = new Date();
+    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+
+    await fireEvent.press(screen.getByText("Find a match"));
+    expect(mockSocket.emit).toHaveBeenCalledWith("submit_keyword", { userId: "me-1", query: "hikes", date });
+    expect(screen.getByLabelText("Choose a date").props.accessibilityState).toEqual({ disabled: true });
+  });
+
+  it("leaves the date selection screen without creating or cancelling a search", async () => {
+    await renderSearch({ autoStart: false });
+    await fireEvent.press(screen.getByRole("button", { name: "Back to Explore" }));
+    expect(mockNavigation.goBack).toHaveBeenCalledTimes(1);
+    expect(getSearchOwner("me-1")).toBeNull();
+    expect(mockSocket.emit).not.toHaveBeenCalled();
+  });
+
+  it("omits the date when flexible and uses an edited date on retry", async () => {
+    await renderSearch({ autoStart: false });
+    await fireEvent.press(screen.getByText("Find a match"));
+    expect(mockSocket.emit).toHaveBeenCalledWith("submit_keyword", { userId: "me-1", query: "hikes" });
+    await act(async () => mockSocket.serverEmit("search_update", { matches: null }));
+    expect(screen.getByLabelText("Choose a date").props.accessibilityState).toEqual({ disabled: false });
+    await fireEvent.press(screen.getByLabelText("Choose a date"));
+    await fireEvent.press(screen.getByText("Apply date"));
+    await fireEvent.press(screen.getByText("Try again"));
+
+    const submissions = mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword");
+    expect(submissions).toHaveLength(2);
+    expect(submissions[1][1].date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("keeps the selected date through a delayed connection and can clear it for retry", async () => {
+    mockSocket.connected = false;
+    await renderSearch({ autoStart: false });
+    await fireEvent.press(screen.getByLabelText("Choose a date"));
+    await fireEvent.press(screen.getByText("Apply date"));
+    await fireEvent.press(screen.getByText("Find a match"));
+    expect(screen.getByText("Connecting to search…")).toBeOnTheScreen();
+    expect(screen.getByLabelText("Choose a date").props.accessibilityState).toEqual({ disabled: true });
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(0);
+
+    mockSocket.connected = true;
+    await act(async () => mockSocket.serverEmit("connect"));
+    const first = mockSocket.emit.mock.calls.find(([event]) => event === "submit_keyword")[1];
+    expect(first.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await act(async () => mockSocket.serverEmit("search_update", { matches: null }));
+    await fireEvent.press(screen.getByLabelText("Choose a date"));
+    await fireEvent.press(screen.getByText("Clear"));
+    await fireEvent.press(screen.getByText("Try again"));
+
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")[1][1]).toEqual({ userId: "me-1", query: "hikes" });
+  });
   it("refuses a second search when Home owns the request", async () => {
     const home = {};
     claimSearch("me-1", home);
