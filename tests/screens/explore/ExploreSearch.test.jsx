@@ -8,6 +8,7 @@ import { userState } from "../../../app/state/atoms/UserState";
 import { matchState } from "../../../app/state/atoms/MatchState";
 import { createSocketMock } from "../../mocks/socket";
 import { claimSearch, getSearchOwner, releaseSearch } from "../../../app/network/searchOwner";
+import { buildExploreSearchPayload } from "../../../app/utils/exploreSearchPayload";
 
 const mockNavigation = { navigate: jest.fn(), goBack: jest.fn() };
 let mockSocket;
@@ -20,6 +21,7 @@ jest.mock("@expo/vector-icons/MaterialIcons", () => {
   const { Text } = require("react-native");
   return ({ name }) => React.createElement(Text, null, name);
 });
+jest.mock("@expo/vector-icons/Feather", () => "Icon");
 
 function MatchProbe() {
   const match = useAtomValue(matchState);
@@ -59,9 +61,47 @@ const renderSearch = async ({ user = { _id: "me-1" }, searchRoute = route, autoS
 afterEach(() => jest.restoreAllMocks());
 
 describe("ExploreSearch", () => {
+  it("submits a time-only preference and lets the user change it for retry", async () => {
+    await renderSearch({ autoStart: false });
+    await fireEvent.press(screen.getByLabelText("Choose a time"));
+    await fireEvent.press(screen.getByLabelText("9 o'clock"));
+    await fireEvent.press(screen.getByLabelText("30 minutes"));
+    await fireEvent.press(screen.getByLabelText("PM"));
+    await fireEvent.press(screen.getByText("Apply time"));
+    expect(screen.getByText("Time only means any day near that clock time.")).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText("Find a match"));
+    expect(mockSocket.emit).toHaveBeenCalledWith("submit_keyword", { userId: "me-1", query: "hikes", time: "21:30" });
+    expect(screen.getByLabelText("Choose a time").props.accessibilityState).toEqual({ disabled: true });
+
+    await act(async () => mockSocket.serverEmit("search_update", { matches: null }));
+    await fireEvent.press(screen.getByLabelText("Choose a time"));
+    await fireEvent.press(screen.getByLabelText("10 o'clock"));
+    await fireEvent.press(screen.getByText("Apply time"));
+    await fireEvent.press(screen.getByText("Try again"));
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")[1][1]).toEqual({ userId: "me-1", query: "hikes", time: "22:30" });
+  });
+
+  it("sends both schedule fields with a verified device zone", async () => {
+    await renderSearch({ autoStart: false });
+    await fireEvent.press(screen.getByLabelText("Choose a date"));
+    await fireEvent.press(screen.getByText("Apply date"));
+    await fireEvent.press(screen.getByLabelText("Choose a time"));
+    await fireEvent.press(screen.getByLabelText("9 o'clock"));
+    await fireEvent.press(screen.getByLabelText("30 minutes"));
+    await fireEvent.press(screen.getByLabelText("PM"));
+    await fireEvent.press(screen.getByText("Apply time"));
+    expect(screen.getByText("Your device time zone is used for this date and time.")).toBeOnTheScreen();
+
+    const now = new Date();
+    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    await fireEvent.press(screen.getByText("Find a match"));
+    expect(mockSocket.emit).toHaveBeenCalledWith("submit_keyword", buildExploreSearchPayload("me-1", "hikes", date, "21:30"));
+    expect(screen.getByLabelText("Choose a date").props.accessibilityState).toEqual({ disabled: true });
+    expect(screen.getByLabelText("Choose a time").props.accessibilityState).toEqual({ disabled: true });
+  });
   it("waits for the user to confirm an optional date before its first search", async () => {
     await renderSearch({ autoStart: false });
-    expect(screen.getByText("Choose a date or search anytime.")).toBeOnTheScreen();
+    expect(screen.getByText("Choose when to go, or stay flexible.")).toBeOnTheScreen();
     expect(mockSocket.emit).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByLabelText("Choose a date"));
     await fireEvent.press(screen.getByText("Apply date"));
