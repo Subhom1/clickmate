@@ -8,6 +8,7 @@ import {
   Pressable,
   ScrollView,
   ActivityIndicator,
+  Alert,
 } from "react-native";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigation } from "@react-navigation/native";
@@ -21,6 +22,7 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { acquireAuthenticatedSocket, releaseAuthenticatedSocket } from "../network/socket";
 import { claimSearch, getSearchOwner, releaseSearch } from "../network/searchOwner";
 import colors from "../theme/colors";
+import { buildExploreSearchPayload } from "../utils/exploreSearchPayload";
 
 const failureMessages = {
   no_match: ["No match for this activity yet.", "Try again or choose another activity."],
@@ -29,12 +31,6 @@ const failureMessages = {
   busy: ["Another search is in progress.", "Finish or cancel it before choosing this activity."],
 };
 
-const searchPayload = (userId, query, date) => ({
-  userId,
-  query,
-  ...(date ? { date } : {}),
-});
-
 export default function ExploreSearch({ route }) {
   const [socket, setSocket] = useState(null);
   const socketRef = useRef(null);
@@ -42,7 +38,10 @@ export default function ExploreSearch({ route }) {
   const searchOwnerRef = useRef({});
   const pendingSubmissionRef = useRef(false);
   const searchDateRef = useRef(null);
+  const searchTimeRef = useRef(null);
+  const pendingPayloadRef = useRef(null);
   const [searchDate, setSearchDate] = useState(null);
+  const [searchTime, setSearchTime] = useState(null);
   const setMatchResult = useSetAtom(matchState);
   const userData = useAtomValue(userState);
   const [searchState, setSearchState] = useState("ready");
@@ -58,9 +57,15 @@ export default function ExploreSearch({ route }) {
     searchDateRef.current = value;
     setSearchDate(value);
   };
+  const updateSearchTime = (value) => {
+    if (pendingSubmissionRef.current || activeSearchRef.current) return;
+    searchTimeRef.current = value;
+    setSearchTime(value);
+  };
 
   const cancelSearch = useCallback(() => {
     pendingSubmissionRef.current = false;
+    pendingPayloadRef.current = null;
     const wasActive = activeSearchRef.current;
     activeSearchRef.current = false;
     if (wasActive && socketRef.current?.connected && userId) {
@@ -84,13 +89,14 @@ export default function ExploreSearch({ route }) {
     const submitSearch = () => {
       if (getSearchOwner(userId) !== searchOwnerRef.current) {
         pendingSubmissionRef.current = false;
+        pendingPayloadRef.current = null;
         setSearchState("busy");
         return;
       }
       pendingSubmissionRef.current = false;
       activeSearchRef.current = true;
       setSearchState("searching");
-      newSocket.emit("submit_keyword", searchPayload(userId, query, searchDateRef.current));
+      newSocket.emit("submit_keyword", pendingPayloadRef.current);
     };
 
     const onConnect = () => {
@@ -100,6 +106,7 @@ export default function ExploreSearch({ route }) {
       if (activeSearchRef.current || pendingSubmissionRef.current) {
         activeSearchRef.current = false;
         pendingSubmissionRef.current = false;
+        pendingPayloadRef.current = null;
         releaseSearch(userId, searchOwnerRef.current);
         setSearchState("connection_error");
       }
@@ -107,6 +114,7 @@ export default function ExploreSearch({ route }) {
     const onSearchUpdate = (data) => {
       if (!activeSearchRef.current || getSearchOwner(userId) !== searchOwnerRef.current) return;
       activeSearchRef.current = false;
+      pendingPayloadRef.current = null;
       releaseSearch(userId, searchOwnerRef.current);
       const match = data?.matches;
 
@@ -127,6 +135,7 @@ export default function ExploreSearch({ route }) {
       if (activeSearchRef.current || pendingSubmissionRef.current) {
         activeSearchRef.current = false;
         pendingSubmissionRef.current = false;
+        pendingPayloadRef.current = null;
         releaseSearch(userId, searchOwnerRef.current);
         setSearchState("connection_error");
       }
@@ -158,10 +167,18 @@ export default function ExploreSearch({ route }) {
       return;
     }
     if (activeSearchRef.current || pendingSubmissionRef.current) return;
+    let payload;
+    try {
+      payload = buildExploreSearchPayload(userId, query, searchDateRef.current, searchTimeRef.current);
+    } catch (error) {
+      Alert.alert("Choose another time", error.message);
+      return;
+    }
     if (!claimSearch(userId, searchOwnerRef.current)) {
       setSearchState("busy");
       return;
     }
+    pendingPayloadRef.current = payload;
     if (!socket.connected) {
       pendingSubmissionRef.current = true;
       setSearchState("connecting");
@@ -172,7 +189,7 @@ export default function ExploreSearch({ route }) {
     pendingSubmissionRef.current = false;
     activeSearchRef.current = true;
     setSearchState("searching");
-    socket.emit("submit_keyword", searchPayload(userId, query, searchDateRef.current));
+    socket.emit("submit_keyword", pendingPayloadRef.current);
   };
 
   return (
@@ -204,14 +221,17 @@ export default function ExploreSearch({ route }) {
             <Text style={styles.scheduleLabel}>WHEN ARE YOU FREE?</Text>
             <Text style={styles.optional}>OPTIONAL</Text>
           </View>
-          <View style={styles.datePicker}>
+          <View style={styles.pickerRow}>
             <SearchSchedulePicker mode="date" value={searchDate} onChange={updateSearchDate} disabled={searchPending} />
+            <SearchSchedulePicker mode="time" value={searchTime} onChange={updateSearchTime} disabled={searchPending} />
           </View>
+          {searchDate && searchTime ? <Text style={styles.scheduleHint}>Your device time zone is used for this date and time.</Text> :
+            searchTime ? <Text style={styles.scheduleHint}>Time only means any day near that clock time.</Text> : null}
         </View>
 
         <View accessibilityLiveRegion="polite" style={styles.status}>
           {searchState === "ready" ? (
-            <Text style={styles.statusText}>Choose a date or search anytime.</Text>
+            <Text style={styles.statusText}>Choose when to go, or stay flexible.</Text>
           ) : !failureMessage ? (
             <>
               <ActivityIndicator size="small" color={colors.primary_green} />
@@ -280,7 +300,8 @@ const styles = StyleSheet.create({
   scheduleHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   scheduleLabel: { fontSize: 10, fontWeight: "800", letterSpacing: 1.2, color: colors.text_muted },
   optional: { fontSize: 9, fontWeight: "700", color: colors.text_muted },
-  datePicker: { width: 190, marginTop: 10 },
+  pickerRow: { flexDirection: "row", gap: 9, marginTop: 10 },
+  scheduleHint: { fontSize: 11, lineHeight: 15, color: colors.text_muted, marginTop: 6 },
   status: { minHeight: 42, marginTop: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
   statusMessage: { alignItems: "center", gap: 6 },
   statusText: { fontSize: 14, fontWeight: "600", color: colors.text_muted, textAlign: "center" },
