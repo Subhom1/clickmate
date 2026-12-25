@@ -13,7 +13,7 @@ import {
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigation } from "@react-navigation/native";
 import ActivityImage from "../components/ActivityImage";
-import SearchSchedulePicker from "../components/SearchSchedulePicker";
+import SearchSchedulePicker, { formatSearchDate, formatSearchTime } from "../components/SearchSchedulePicker";
 import { getCategoryTitle } from "../utils/explore";
 import Icon from "@expo/vector-icons/MaterialIcons";
 import { userState } from "../state/atoms/UserState";
@@ -51,6 +51,8 @@ export default function ExploreSearch({ route }) {
   const failureMessage = failureMessages[searchState];
   const userId = userData?._id;
   const searchPending = searchState === "connecting" || searchState === "searching";
+  const activityIdea = typeof item?.text === "string" && item.text.trim() ? item.text.trim() : getCategoryTitle(itemTitle);
+  const availability = `${searchDate ? formatSearchDate(searchDate) : "Any day"} · ${searchTime ? formatSearchTime(searchTime) : "Any time"}`;
 
   const updateSearchDate = (value) => {
     if (pendingSubmissionRef.current || activeSearchRef.current) return;
@@ -229,10 +231,14 @@ export default function ExploreSearch({ route }) {
             searchTime ? <Text style={styles.scheduleHint}>Time only means any day near that clock time.</Text> : null}
         </View>
 
-        <View accessibilityLiveRegion="polite" style={styles.status}>
-          {searchState === "ready" ? (
-            <Text style={styles.statusText}>Choose when to go, or stay flexible.</Text>
-          ) : !failureMessage ? (
+        <View style={styles.planSummary} accessibilityLiveRegion="polite">
+          <Text style={styles.planSummaryText}>Activity idea: {activityIdea}</Text>
+          <Text style={styles.planSummaryText}>Availability: {availability}</Text>
+          <Text style={styles.planSummaryNote}>Matching uses the activity category.</Text>
+        </View>
+
+        {searchState !== "ready" ? <View accessibilityLiveRegion="polite" style={styles.status}>
+          {!failureMessage ? (
             <>
               <ActivityIndicator size="small" color={colors.primary_green} />
               <Text style={styles.statusText}>
@@ -249,7 +255,7 @@ export default function ExploreSearch({ route }) {
               </Text>
             </View>
           )}
-        </View>
+        </View> : null}
         {searchState === "ready" ? (
           <TouchableOpacity accessibilityRole="button" style={styles.primaryAction} onPress={startSearch}>
             <Text style={styles.primaryActionText}>Find a match</Text>
@@ -279,7 +285,7 @@ const styles = StyleSheet.create({
   backButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   heading: { flex: 1, fontSize: 24, lineHeight: 30, fontWeight: "800", color: colors.text_strong },
   description: { marginTop: 8, fontSize: 14, lineHeight: 20, color: colors.text_muted },
-  sectionLabel: { marginTop: 24, marginBottom: 12, fontSize: 12, letterSpacing: 1.5, fontWeight: "700", color: colors.text_muted },
+  sectionLabel: { marginTop: 20, marginBottom: 10, fontSize: 12, letterSpacing: 1.5, fontWeight: "700", color: colors.text_muted },
   carouselItemContainer: {
     backgroundColor: "white",
     width: "100%",
@@ -296,17 +302,20 @@ const styles = StyleSheet.create({
     shadowRadius: 3.84,
     elevation: 5, // Box shadow for Android
   },
-  scheduleSection: { marginTop: 16 },
+  scheduleSection: { marginTop: 13 },
   scheduleHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   scheduleLabel: { fontSize: 10, fontWeight: "800", letterSpacing: 1.2, color: colors.text_muted },
   optional: { fontSize: 9, fontWeight: "700", color: colors.text_muted },
   pickerRow: { flexDirection: "row", gap: 9, marginTop: 10 },
   scheduleHint: { fontSize: 11, lineHeight: 15, color: colors.text_muted, marginTop: 6 },
+  planSummary: { borderTopWidth: 1, borderTopColor: colors.border_soft, marginTop: 8, paddingTop: 8, gap: 2 },
+  planSummaryText: { fontSize: 12, lineHeight: 16, color: colors.text_strong },
+  planSummaryNote: { fontSize: 11, lineHeight: 15, color: colors.text_muted },
   status: { minHeight: 42, marginTop: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
   statusMessage: { alignItems: "center", gap: 6 },
   statusText: { fontSize: 14, fontWeight: "600", color: colors.text_muted, textAlign: "center" },
   errorText: { fontSize: 14, fontWeight: "600", color: colors.primary_red, textAlign: "center" },
-  primaryAction: { alignSelf: "center", width: 180, minHeight: 48, borderRadius: 24, backgroundColor: colors.secondary_green_deep, alignItems: "center", justifyContent: "center", marginTop: 8 },
+  primaryAction: { alignSelf: "center", width: 180, minHeight: 48, borderRadius: 24, backgroundColor: colors.secondary_green_deep, alignItems: "center", justifyContent: "center", marginTop: 6 },
   primaryActionText: { color: colors.surface, fontWeight: "700", fontSize: 14 },
   secondaryAction: { alignSelf: "center", width: 180, minHeight: 48, borderRadius: 24, borderWidth: 1, borderColor: colors.border_green, alignItems: "center", justifyContent: "center", marginTop: 8 },
   secondaryActionText: { color: colors.secondary_green_deep, fontWeight: "700", fontSize: 14 },
