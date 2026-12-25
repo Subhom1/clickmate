@@ -9,6 +9,7 @@ import { matchState } from "../../../app/state/atoms/MatchState";
 import { createSocketMock } from "../../mocks/socket";
 import { claimSearch, getSearchOwner, releaseSearch } from "../../../app/network/searchOwner";
 import { buildExploreSearchPayload } from "../../../app/utils/exploreSearchPayload";
+import { formatSearchDate } from "../../../app/components/SearchSchedulePicker";
 
 const mockNavigation = { navigate: jest.fn(), goBack: jest.fn() };
 let mockSocket;
@@ -61,6 +62,47 @@ const renderSearch = async ({ user = { _id: "me-1" }, searchRoute = route, autoS
 afterEach(() => jest.restoreAllMocks());
 
 describe("ExploreSearch", () => {
+  it("keeps the activity idea and exact availability visible through connection, result, and retry", async () => {
+    mockSocket.connected = false;
+    await renderSearch({ autoStart: false });
+    expect(screen.getByText("Activity idea: Coastal walk")).toBeOnTheScreen();
+    expect(screen.getByText("Availability: Any day · Any time")).toBeOnTheScreen();
+    expect(screen.getByText("Matching uses the activity category.")).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByLabelText("Choose a date"));
+    await fireEvent.press(screen.getByText("Apply date"));
+    await fireEvent.press(screen.getByLabelText("Choose a time"));
+    await fireEvent.press(screen.getByLabelText("9 o'clock"));
+    await fireEvent.press(screen.getByLabelText("30 minutes"));
+    await fireEvent.press(screen.getByLabelText("PM"));
+    await fireEvent.press(screen.getByText("Apply time"));
+    const now = new Date();
+    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const selectedSummary = `Availability: ${formatSearchDate(date)} · 9:30 PM`;
+    expect(screen.getByText(selectedSummary)).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByText("Find a match"));
+    expect(screen.getByText("Connecting to search…")).toBeOnTheScreen();
+    expect(screen.getByText(selectedSummary)).toBeOnTheScreen();
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")).toHaveLength(0);
+    mockSocket.connected = true;
+    await act(async () => mockSocket.serverEmit("connect"));
+    expect(mockSocket.emit).toHaveBeenCalledWith("submit_keyword", buildExploreSearchPayload("me-1", "hikes", date, "21:30"));
+    expect(screen.getByText(selectedSummary)).toBeOnTheScreen();
+
+    await act(async () => mockSocket.serverEmit("search_update", { matches: null }));
+    expect(screen.getByText(selectedSummary)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByLabelText("Choose a time"));
+    await fireEvent.press(screen.getByLabelText("10 o'clock"));
+    await fireEvent.press(screen.getByText("Apply time"));
+    expect(screen.getByText(`Availability: ${formatSearchDate(date)} · 10:30 PM`)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByText("Try again"));
+    expect(mockSocket.emit.mock.calls.filter(([event]) => event === "submit_keyword")[1][1]).toEqual(
+      buildExploreSearchPayload("me-1", "hikes", date, "22:30")
+    );
+    expect(screen.getByText("Activity idea: Coastal walk")).toBeOnTheScreen();
+  });
+
   it("submits a time-only preference and lets the user change it for retry", async () => {
     await renderSearch({ autoStart: false });
     await fireEvent.press(screen.getByLabelText("Choose a time"));
@@ -101,7 +143,7 @@ describe("ExploreSearch", () => {
   });
   it("waits for the user to confirm an optional date before its first search", async () => {
     await renderSearch({ autoStart: false });
-    expect(screen.getByText("Choose when to go, or stay flexible.")).toBeOnTheScreen();
+    expect(screen.getByText("Availability: Any day · Any time")).toBeOnTheScreen();
     expect(mockSocket.emit).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByLabelText("Choose a date"));
     await fireEvent.press(screen.getByText("Apply date"));
